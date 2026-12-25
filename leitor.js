@@ -178,6 +178,7 @@ const Leitor = (() => {
     ts = ts.filter(t => { const b = cx([t]); if (b.w < 1.3 || inversoes(t) < 4) return true;
       const ids = velhas.filter(n => n.x > b.x0 - .3 && n.x < b.x1 + .3 && (n.pausa || (n.y > b.y0 - .7 && n.y < b.y1 + .7))).map(n => n.id); if (ids.length) cmds.push({ tipo: "apagar", ids }); return !ids.length; });
     const gp = grampos(ts); ts = ts.filter(t => !gp.usados.has(t));
+    const dn = typeof Letras !== "undefined" ? Letras.separar(ts) : { achadas: [], resto: ts }; ts = dn.resto;
     const fora = new Set(cmds.flatMap(c => c.ids || [])), antigas = velhas.filter(n => !fora.has(n.id));
     const origem = new Map(ts.map(t => [passoFixo(alisar(t)), t])), partes = acharBarras([...origem.keys()]), tres = partes.filter(p => !p.barra && !p.nivel && ehTres(p.t) && (p.b.cy < -1 || p.b.cy > 5 || partes.some(q => q.barra && p.b.cx > q.b.x0 && p.b.cx < q.b.x1 && Math.abs(q.b.cy - p.b.cy) < 2.6)));
     const ps = partes.filter(p => !p.barra && !tres.includes(p)).sort((a, b) => a.b.x0 - b.b.x0), gs = agrupar(ps);
@@ -231,6 +232,9 @@ const Leitor = (() => {
       if (n && junto && Math.abs(junto.y - b.cy) < 6) cmds.push({ tipo: "artic", alvo: junto, nome: n }); else if (nome !== "traco" || (b.cy > -.6 && b.cy < 4.6)) estranhos.push(...g.tr);
     }
     saida.sort((a, b) => a.x - b.x);
+    for (const d of dn.achadas) { // a dinamica vale para a nota (ou pausa) logo acima dela
+      const l = [...saida.map(n => ({ x: n.x, nova: n })), ...antigas.map(n => ({ x: n.x, id: n.id }))].sort((a, b) => Math.abs(a.x - d.x) - Math.abs(b.x - d.x)); cmds.push({ tipo: "dinamica", nome: d.nome, acima: d.acima, x: d.x, alvo: l[0] || null, ts: d.ts });
+    }
     for (const h of gp.r) { const l = cab().sort((a, b) => a.x - b.x), de = l.filter(c => c.x > h.x0 - 1.4)[0], ate = l.filter(c => c.x < h.x1 + 1).at(-1); if (de && ate && de.x < ate.x) cmds.push({ tipo: "grampo", de, ate, sentido: h.sentido }); }
     for (const p of tres) { // o 3 vale para a barra em que esta, ou para as tres notas em volta dele
       const n = saida.filter(n => n.grupo).sort((a, b) => Math.abs(a.x - p.b.cx) - Math.abs(b.x - p.b.cx))[0], g = n && saida.filter(x => x.grupo === n.grupo);

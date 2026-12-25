@@ -29,11 +29,12 @@ const Rede = (() => {
     return f;
   }
   const REDES = []; let exemplos = []; // varias redes votam juntas; a primeira tambem compara com as correcoes da pessoa
-  function carregar(p) { // {dims, dados: base64 de int8, escalas}
+  const carregar = p => { REDES.push(montar(p)); };
+  function montar(p) { // {dims, dados: base64 de int8, escalas}
     const bin = typeof atob === "function" ? Uint8Array.from(atob(p.dados), c => c.charCodeAt(0)) : new Uint8Array(Buffer.from(p.dados, "base64")), q = new Int8Array(bin.buffer, bin.byteOffset, bin.length);
     const W = []; let o = 0;
     p.camadas.forEach(([a, b, s, vies]) => { const w = new Float32Array(a * b); for (let i = 0; i < w.length; i++) w[i] = q[o + i] * s; o += a * b; W.push({ a, b, w, v: Float32Array.from(vies) }); });
-    W.media = Float32Array.from(p.media); W.desvio = Float32Array.from(p.desvio); REDES.push(W);
+    W.media = Float32Array.from(p.media); W.desvio = Float32Array.from(p.desvio); return W;
   }
   /** Devolve {p: probabilidade por classe, v: vetor da ultima camada}. */
   function votar(W, f) {
@@ -59,6 +60,6 @@ const Rede = (() => {
     return { p, v };
   }
   function ensinar(lista) { exemplos = []; for (const { c, ts } of lista) { const i = CLASSES.indexOf(c); if (i < 0) continue; const { v } = classificar(ts); exemplos.push({ c: i, v, n: Math.hypot(...v) || 1 }); } }
-  return { CLASSES, DIM, medidas, carregar, classificar, ensinar, caixa };
+  return { CLASSES, DIM, medidas, montar, votar, carregar, classificar, ensinar, caixa };
 })();
 if (typeof module !== "undefined") module.exports = Rede; if (typeof window !== "undefined") window.Rede = Rede;

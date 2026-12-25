@@ -61,9 +61,9 @@ class Partitura {
     });
   }
   normalizar() {
-    let D = 960;
+    let D = 6720; // divisivel por 3, 5 e 7: quialteras fecham sem sobra
     for (const d of this.doc.getElementsByTagName("divisions")) D = mmc(D, Math.max(1, Math.round(+d.textContent)));
-    if (D > 2e6) D = 960;
+    if (D > 2e6) D = 6720;
     this.D = D;
     this.partes.forEach((p, i) => {
       let f = D;
@@ -402,8 +402,9 @@ class Partitura {
     for (const e of v.evs) {
       e.els.forEach(n => filhos(n, "beam").forEach(b => b.remove()));
       const i = lim.findIndex((x, k) => e.t >= x && e.t < (lim[k + 1] ?? Infinity));
-      if (!nivel(e)) { g = null; continue; }
-      if (!g || i !== i0) { g = { evs: [], i }; grupos.push(g); }
+      const mv = this.modoViga?.(e); if (!nivel(e) || mv === "nao") { g = null; continue; }
+      if (!g || (i !== i0 && mv !== "une") || mv === "inicio") { g = { evs: [], i, fixo: !!mv }; grupos.push(g); }
+      if (mv === "une") g.fixo = true;
       g.evs.push(e); i0 = i;
     }
     const { beats, tipo } = this.estado(p, m);
@@ -411,7 +412,7 @@ class Partitura {
       const cheio = x => x.evs.length === 2 && x.evs.every(e => nivel(e) === 1 && !e.tup);
       grupos = grupos.reduce((r, x) => {
         const a = r[r.length - 1];
-        if (a && a.i % 2 === 0 && x.i === a.i + 1 && cheio(a) && cheio(x)) a.evs.push(...x.evs); else r.push(x);
+        if (a && !a.fixo && !x.fixo && a.i % 2 === 0 && x.i === a.i + 1 && cheio(a) && cheio(x)) a.evs.push(...x.evs); else r.push(x);
         return r;
       }, []);
     }
@@ -683,7 +684,7 @@ class Partitura {
       this.gravar(a.p, a.m, a.dados);
     });
   }
-  dinamica(id, nome) {
+  dinamica(id, nome, acima) {
     this.editar(() => {
       const a = this.achar(id); if (!a) return;
       this.tocar(a.p, a.m);
@@ -692,7 +693,7 @@ class Partitura {
       this.gravar(a.p, a.m, a.dados);
       if (!nome) return;
       const x = this.el("dynamics"); x.append(this.el(nome));
-      this.direcao(id, { el: x });
+      this.direcao(id, { el: x, acima });
     });
   }
   grampo(id1, id2, tipo) {
@@ -712,8 +713,9 @@ class Partitura {
       this.abrir(v, t, t + dur);
       const g = { t0: t, t1: t + dur, a, n }; v.tups.push(g);
       for (let i = 0; i < a; i++) {
-        const el = this.criar({ dur: this.real(valor) * n / a, valor, voz: v.k, s, tup: g }); this.auto.add(el.getAttribute("id"));
-        v.evs.push({ t: t + i * dur / a, dur: dur / a, els: [el], pausa: true, graces: [], tup: g });
+        const t0 = Math.round(i * dur / a), d = Math.round((i + 1) * dur / a) - t0; // 7 e afins nao dividem exato: reparte a sobra
+        const el = this.criar({ dur: d, valor, voz: v.k, s, tup: g }); this.auto.add(el.getAttribute("id"));
+        v.evs.push({ t: t + t0, dur: d, els: [el], pausa: true, graces: [], tup: g });
       }
       this.acabar(p, m, dados, v);
       this.conferirLigaduras(p, m - 1, m + 1);

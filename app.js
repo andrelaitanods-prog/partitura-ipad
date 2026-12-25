@@ -2,7 +2,7 @@
 "use strict";
 const $ = s => document.querySelector(s);
 const area = $("#area"), folha = $("#folha"), tela = $("#tinta"), dlg = $("#dlg");
-const cfg = Object.assign({ escala: 75, dedo: false, keypad: true, meus: [] }, JSON.parse(localStorage.getItem("partitura-cfg") || "{}"));
+const cfg = Object.assign({ escala: 75, dedo: false, keypad: true, faixa: true, numeros: "intervalos", meus: [] }, JSON.parse(localStorage.getItem("partitura-cfg") || "{}"));
 if (!Array.isArray(cfg.meus)) cfg.meus = [];
 let ferr = "lapis";
 const salvarCfg = () => localStorage.setItem("partitura-cfg", JSON.stringify(cfg));
@@ -19,7 +19,7 @@ const pautasVis = () => P.pautas.filter(x => visiveis.includes(x.p));
 function montar() {
   const larg = area.clientWidth - 28, S = 18 * cfg.escala / 100, vis = pautasVis();
   folha.replaceChildren();
-  const h = document.createElement("h1"); h.textContent = P.titulo; folha.append(h);
+  const h = document.createElement("h1"); h.textContent = P.titulo; folha.append(h); autoresDaFolha();
   linhas.forEach(l => obs.unobserve(l.div)); linhas = [];
   const cabe = Math.max(8, larg / S - 14); let a = 0, soma = 0;
   const peso = m => Math.max(21, ...visiveis.map(p => Math.max(0, ...[...P.ler(p, m).vozes.values()].map(v => v.evs.length)) * 3.6 + 3));
@@ -27,7 +27,7 @@ function montar() {
     const div = document.createElement("div"); div.className = "linha"; div.style.minHeight = vis.length * S * 9 + "px";
     const l = { a, b, div, geo: null, feita: false }; div._l = l; linhas.push(l); folha.append(div); a = b;
   };
-  for (let m = 0; m < P.total; m++) { const w = peso(m); if (soma && soma + w > cabe) { fechar(m); soma = 0; } soma += w; }
+  for (let m = 0; m < P.total; m++) { const w = peso(m); if (soma && (soma + w > cabe || P.temQuebra(m))) { fechar(m); soma = 0; } soma += w; }
   fechar(P.total);
   for (const id of ["cursor", "tocando"]) { const c = document.createElement("div"); c.id = id; c.hidden = true; folha.append(c); }
   linhas.forEach(l => obs.observe(l.div));
@@ -39,7 +39,7 @@ function desenhar(l) {
   const larg = area.clientWidth - 28;
   vrv.setOptions({ breaks: "auto", pageWidth: Math.max(100, larg * 100 / cfg.escala), pageHeight: 60000, adjustPageHeight: true, minLastJustification: 0, header: "none", footer: "none",
     scale: cfg.escala, pageMarginTop: 60, pageMarginBottom: 60, pageMarginLeft: 10, pageMarginRight: 10, spacingLinear: 0.3, spacingNonLinear: 0.55, spacingStaff: 14, mnumInterval: 1, measureMinWidth: 30, svgRemoveXlink: true });
-  vrv.loadData(P.trecho(l.a, l.b, visiveis));
+  vrv.loadData(P.trecho(l.a, l.b, visiveis).replace(/<note\b[^>]*print-object="no"[^>]*>/g, t => t.replace(/ (print-object|color)="[^"]*"/g, "").replace("<note", '<note color="#aab0ba"')));
   l.div.innerHTML = vrv.renderToSVG(1);
   l.div.style.minHeight = ""; l.feita = true; l.geo = null;
   l.div.querySelectorAll("g.staff").forEach(st => st.querySelectorAll(":scope > g.layer").forEach((c, i, l) => { if (l.length > 1 && i) c.classList.add("voz" + Math.min(3, i)); }));
@@ -297,6 +297,7 @@ addEventListener("keydown", e => {
   if (!P || dlg.open || e.target.matches("input,select,textarea")) return;
   if (blocos.some(b => b.ts.length && !b.ruim) && !["Control", "Meta", "Shift", "Alt"].includes(e.key) && !((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z")) { entender(false); if (e.key === "Enter") return e.preventDefault(); }
   fecharOpcoes();
+  if (teclaSibelius(e)) return;
   const ctrl = e.ctrlKey || e.metaKey, k = e.key, l = k.toLowerCase(), dig = /^(Digit|Numpad)(\d)$/.exec(e.code)?.[2];
   const faz = f => { e.preventDefault(); f(); };
   if (e.altKey && dig >= 1 && dig <= 4) return faz(() => mudarVoz(dig - 1));
@@ -539,6 +540,7 @@ function aplicar({ q, cmds, notas }, forcar) {
       if (a.t + P.real(n) * f > a.dados.len + 1 || !livre(a.v.evs, a.t + a.e.dur, a.t + P.real(n) * f)) throw Object.assign(new Error("Não cabe neste compasso."), { cheio: true });
       ult = P.duracao(c.id, n).ids[0]; const x = xs.get(c.id); P.achar(ult).e.els.forEach(y => xs.set(y.getAttribute("id"), x)); cmds.forEach(y => { if (y.alvo?.id === c.id) y.alvo.id = ult; });
     } else if (c.tipo === "artic") { const id = alvoDe(c.alvo), g = { stopped: "technical", "up-bow": "technical", "down-bow": "technical", fermata: null }; if (id) P.articular([id], c.nome in g ? g[c.nome] : "articulations", c.nome); }
+    else if (c.tipo === "dinamica") { const id = c.alvo && alvoDe(c.alvo) || eventos(q.p, q.m, q.s, vi).evs[0]?.els[0].getAttribute("id") || [...P.ler(q.p, q.m).vozes.values()].find(v => v.s === q.s)?.evs[0]?.els[0].getAttribute("id"); if (id) P.dinamica(id, c.nome, c.acima); }
     else if (c.tipo === "grampo") { const a = alvoDe(c.de), b = alvoDe(c.ate); if (a && b) P.grampo(a, b, c.sentido); }
     else if (c.tipo === "ligadura") { const a = alvoDe(c.de), b = alvoDe(c.ate); if (a && b) juntar2(a, b); }
   } catch (e) { if (e.cheio && !forcar) throw e; if (!e.cheio) console.warn(e); }
@@ -587,7 +589,7 @@ const enxuto = ts => ts.map(t => t.filter((p, i) => i % 2 === 0 || i === t.lengt
 function guardarExemplo(c, ts) {
   cfg.meus.push({ c, ts: ts.map(t => t.map(p => ({ x: +p.x.toFixed(2), y: +p.y.toFixed(2) }))) });
   const iguais = cfg.meus.filter(x => x.c === c); if (iguais.length > 12) cfg.meus.splice(cfg.meus.indexOf(iguais[0]), 1);
-  salvarCfg(); Rede.ensinar(cfg.meus);
+  salvarCfg(); (Rede.ensinar(cfg.meus), Letras.ensinar(cfg.meus));
 }
 let diario = []; try { diario = JSON.parse(localStorage.getItem("partitura-diario") || "[]"); } catch { /* vazio */ }
 function salvarDiario() { while (diario.length > 250) diario.shift(); try { localStorage.setItem("partitura-diario", JSON.stringify(diario)); } catch { diario = diario.slice(-60); } }
@@ -727,8 +729,8 @@ async function janelaInicio() {
   janela(`<h2>Partituras</h2><div class="op"><button class="forte" data-x="nova">Nova partitura</button><button data-x="abrir">Abrir arquivo do MuseScore</button></div>
     <p>No iPad, escolha o arquivo <b>.musicxml</b> na pasta “Partitura iPad” do Google Drive.</p>
     <h3>Neste aparelho</h3><div class="lista">${l.map(r => `<div><button class="nome" data-x="ir|${r.id}">${esc(r.titulo)} <small>${new Date(r.quando).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" })}</small></button><button data-x="apagar|${r.id}" aria-label="Apagar ${esc(r.titulo)}">Apagar</button></div>`).join("") || "<p>Nenhuma ainda.</p>"}</div>
-    <h3>Escrita à mão</h3><div class="op"><button data-x="ensinar">Ensinar minha letra</button><button data-x="ajuda">Como escrever</button><button data-x="diario">Enviar amostras da minha escrita</button></div><h3>Tamanho da pauta (muda quantos compassos cabem na linha)</h3><div class="op"><button data-x="tam|-10">Menor</button><button data-x="tam|10">Maior</button></div><h3>Aplicativo</h3><div class="op">${instalado ? "" : '<button data-x="instalar">Instalar</button>'}<button data-x="versao">Procurar atualização</button><button data-x="copia">Guardar cópia de tudo</button><button data-x="trazer">Trazer cópia</button></div><p><small>Versão ${VERSAO}. Atualiza sozinho com internet.</small></p>${P ? '<div class="fim"><button data-x="fechar">Voltar</button></div>' : ""}`, {
-    instalar: janelaInstalar, versao: () => procurarVersao(true), copia: guardarCopia, trazer: pedirCopia,
+    <h3>Escrita à mão</h3><div class="op"><button data-x="ensinar">Ensinar minha letra</button><button data-x="ajuda">Como escrever</button><button data-x="diario">Enviar amostras da minha escrita</button></div><h3>Tamanho da pauta (muda quantos compassos cabem na linha)</h3><div class="op"><button data-x="tam|-10">Menor</button><button data-x="tam|10">Maior</button></div><h3>Números de cima do teclado</h3><div class="op"><button data-x="num">${cfg.numeros === "valores" ? "Valores das notas (como no keypad)" : "Intervalos (como no Sibelius)"}</button></div><h3>Aplicativo</h3><div class="op">${instalado ? "" : '<button data-x="instalar">Instalar</button>'}<button data-x="versao">Procurar atualização</button><button data-x="copia">Guardar cópia de tudo</button><button data-x="trazer">Trazer cópia</button></div><p><small>Versão ${VERSAO}. Atualiza sozinho com internet.</small></p>${P ? '<div class="fim"><button data-x="fechar">Voltar</button></div>' : ""}`, {
+    num: () => { cfg.numeros = cfg.numeros === "valores" ? "intervalos" : "valores"; salvarCfg(); janelaInicio(); }, instalar: janelaInstalar, versao: () => procurarVersao(true), copia: guardarCopia, trazer: pedirCopia,
     nova: janelaNova, abrir: () => $("#arquivo").click(), ensinar: janelaEnsinar, ajuda: janelaAjuda, tam: d => { if (P) tamanho(+d); },
     diario: async () => { if (!diario.length) return avisar("Escreva alguma coisa primeiro."); const r = await Arquivos.enviar("minha-escrita.json", JSON.stringify({ exemplos: cfg.meus, diario })); if (r !== "cancelado") avisar("Amostras salvas. Elas servem para eu treinar o reconhecimento com a sua letra.", 4500); },
     ir: async id => { await guardarJa(); const r = await Arquivos.pegar(id); if (tentar(() => { abrir(r.xml, r); return 1; })) dlg.close(); },
@@ -789,16 +791,16 @@ function janelaInserir() {
   });
 }
 function janelaAjuda() {
-  janela(`<h2>Como usar</h2><h3>Pencil</h3><ul><li><b>Escreva o compasso inteiro.</b> A pauta fica verde. Ela vira nota quando você escreve em outro compasso, toca fora com o Pencil ou toca em <b>Pronto</b>. Pode apoiar a mão.</li><li><b>Pauta laranja:</b> os tempos passaram do tamanho. Corrija a tinta e toque em Pronto.</li><li><b>Nota laranja:</b> fiquei em dúvida. Toque nela e escolha a certa.</li><li><b>Quiálteras:</b> junte as notas com a barra; se precisar, escreva um 3 em cima.</li><li><b>Crescendo e diminuendo:</b> desenhe abaixo da pauta.</li><li><b>Notas escolhidas (azuis):</b> arraste para cima ou para baixo.</li></ul>
+  janela(`<h2>Como usar</h2><h3>Pencil</h3><ul><li><b>Escreva o compasso inteiro.</b> A pauta fica verde. Ela vira nota quando você escreve em outro compasso, toca fora com o Pencil ou toca em <b>Pronto</b>. Pode apoiar a mão.</li><li><b>Pauta laranja:</b> os tempos passaram do tamanho. Corrija a tinta e toque em Pronto.</li><li><b>Nota laranja:</b> fiquei em dúvida. Toque nela e escolha a certa.</li><li><b>Quiálteras:</b> junte as notas com a barra; se precisar, escreva um 3 em cima.</li><li><b>Dinâmicas:</b> escreva p, pp, mp, mf, f, ff, sf, sfz… abaixo ou acima da pauta, fora das linhas.</li><li><b>Crescendo e diminuendo:</b> desenhe abaixo da pauta.</li><li><b>Notas escolhidas (azuis):</b> arraste para cima ou para baixo.</li></ul>
     <h3>Dedos</h3><ul><li><b>Um dedo</b> move a página; <b>dois dedos</b> aproximam e afastam.</li><li><b>Toque num compasso</b> para escolher; puxe as bolinhas azuis para pegar mais. Embaixo aparecem copiar, colar, transpor e o resto.</li><li><b>Toque e segure</b> no compasso, na barra de compasso, numa nota, acima ou abaixo da pauta: abre o menu daquele lugar.</li><li><b>Três dedos:</b> para a esquerda desfaz, para a direita refaz, juntar copia, abrir cola.</li><li><b>Três toques na clave</b> escolhem a pauta inteira; <b>dois toques</b> fora dela desmarcam.</li></ul>
     <h3>Borracha e laço</h3><ul><li><b>Borracha:</b> toque ou passe sobre tinta, notas, acidentes, pontos, ligaduras, dinâmicas ou o número da quiáltera.</li><li><b>Laço:</b> circule notas para mover, copiar ou transpor.</li></ul>
-    <h3>Com o teclado</h3><ul><li><b>N</b> começa, <b>A–G</b> escreve, <b>1–9</b>, <b>0</b> e <b>.</b> funcionam como o keypad do Sibelius.</li><li><b>Shift + letra</b> soma ao acorde; <b>R</b> repete; <b>↑ ↓</b> mudam a altura e <b>Ctrl + ↑ ↓</b> a oitava.</li><li><b>S</b> ligadura, <b>H</b> crescendo, <b>Shift + H</b> diminuendo, <b>Ctrl + 3</b> tercina, <b>Ctrl + E</b> dinâmicas e o resto.</li></ul><div class="fim"><button data-x="volta">Voltar</button></div>`, { volta: janelaInicio });
+    <h3>Com o teclado</h3><ul><li><b>N</b> começa, <b>A–G</b> escreve. O <b>teclado numérico</b> é o keypad do Sibelius; os <b>números de cima</b> põem intervalos (Shift: para baixo). Sem teclado numérico, troque em Arquivo → Números de cima.</li><li><b>Shift + letra</b> soma ao acorde; <b>R</b> repete; <b>↑ ↓</b> mudam a altura e <b>Ctrl + ↑ ↓</b> a oitava.</li><li><b>S</b> ligadura, <b>H</b> crescendo, <b>Shift + H</b> diminuendo, <b>Ctrl + 3</b> tercina, <b>Ctrl + E</b> expressão, <b>Ctrl + L</b> letra, <b>Ctrl + K</b> cifra, <b>Ctrl + T</b> texto, <b>K</b> armadura, <b>Q</b> clave, <b>T</b> fórmula, <b>I</b> instrumentos, <b>W</b> partes, <b>X</b> haste.</li></ul><div class="fim"><button data-x="volta">Voltar</button></div>`, { volta: janelaInicio });
 }
 function janelaEnsinar() {
-  const nomes = { quarter: "Semínima", half: "Mínima", eighth: "Colcheia (sozinha)", "16th": "Semicolcheia (sozinha)", aberta: "Semibreve", pausa4: "Pausa de semínima", pausa8: "Pausa de colcheia", pausa16: "Pausa de semicolcheia", pausaBloco: "Pausa de mínima ou semibreve", sustenido: "Sustenido", bemol: "Bemol", bequadro: "Bequadro", dobrado: "Dobrado sustenido", acento: "Acento", marcato: "Marcato", fermata: "Fermata", arcoCima: "Arco para cima", arcoBaixo: "Arco para baixo" };
+  const nomes = { quarter: "Semínima", half: "Mínima", eighth: "Colcheia (sozinha)", "16th": "Semicolcheia (sozinha)", aberta: "Semibreve", pausa4: "Pausa de semínima", pausa8: "Pausa de colcheia", pausa16: "Pausa de semicolcheia", pausaBloco: "Pausa de mínima ou semibreve", sustenido: "Sustenido", bemol: "Bemol", bequadro: "Bequadro", dobrado: "Dobrado sustenido", acento: "Acento", marcato: "Marcato", fermata: "Fermata", p: "Dinâmica: letra p", f: "Dinâmica: letra f", m: "Dinâmica: letra m", s: "Dinâmica: letra s", z: "Dinâmica: letra z", arcoCima: "Arco para cima", arcoBaixo: "Arco para baixo" };
   janela(`<h2>Ensinar minha letra</h2><p>Escolha o sinal, desenhe na pauta do seu jeito e guarde. Três ou quatro exemplos de cada já ajudam.</p><select id="es">${Object.entries(nomes).map(([k, n]) => `<option value="${k}">${n}</option>`).join("")}</select><p id="eq"></p><canvas id="quadro"></canvas>
     <div class="fim"><button data-x="esquecer">Esquecer este sinal</button><button data-x="limpar">Limpar</button><button data-x="volta">Voltar</button><button class="forte" data-x="guardar">Guardar exemplo</button></div>`, {
-    volta: janelaInicio, limpar: () => { ts = []; pinta(); }, esquecer: () => { cfg.meus = cfg.meus.filter(x => x.c !== $("#es").value); salvarCfg(); Rede.ensinar(cfg.meus); fim(); },
+    volta: janelaInicio, limpar: () => { ts = []; pinta(); }, esquecer: () => { cfg.meus = cfg.meus.filter(x => x.c !== $("#es").value); salvarCfg(); (Rede.ensinar(cfg.meus), Letras.ensinar(cfg.meus)); fim(); },
     guardar: () => { if (!ts.length) return; guardarExemplo($("#es").value, ts.map(t => t.map(p => ({ x: p.x / 18, y: (p.y - 74) / 18 })))); fim(); }
   });
   const q = $("#quadro"), c = q.getContext("2d"); let ts = [], t = null; q.width = q.clientWidth * 2; q.height = q.clientHeight * 2; c.scale(2, 2);
@@ -843,7 +845,7 @@ dlg.addEventListener("cancel", e => { if (!P) e.preventDefault(); });
 /* O motor pode ficar pronto antes de chegarmos aqui (e ai o aviso dele se perde) ou depois: tenta ate dar. */
 async function comecar() {
   if (vrv) return; try { vrv = new verovio.toolkit(); } catch { vrv = null; setTimeout(comecar, 60); return; }
-  Rede.ensinar(cfg.meus); larguraAntes = area.clientWidth; ajustarTela();
+  (Rede.ensinar(cfg.meus), Letras.ensinar(cfg.meus)); larguraAntes = area.clientWidth; ajustarTela();
   navigator.storage?.persist?.();
   const u = localStorage.getItem("partitura-ultima"), r = u && await Arquivos.pegar(u).catch(() => null);
   if (r) tentar(() => abrir(r.xml, r)); if (!P) janelaInicio();

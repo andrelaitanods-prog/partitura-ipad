@@ -1,5 +1,5 @@
-// Guarda o app inteiro para abrir sem internet. 39501a0111 muda a cada build.
-const V = "39501a0111", C = "partitura-" + V, A = ["./", "LICENCAS.txt", "app.js", "arquivos.js", "atualizar.js", "estilo.css", "gestos.js", "icone-180.png", "icone-512.png", "icones.js", "index.html", "leitor.js", "manifest.webmanifest", "modelo.js", "pesos.js", "rede.js", "verovio.js"];
+// Guarda o app inteiro para abrir sem internet. d6f15f1f22 muda a cada build.
+const V = "d6f15f1f22", C = "partitura-" + V, A = ["./", "LICENCAS.txt", "app.js", "arquivos.js", "atualizar.js", "estilo.css", "extras.js", "faixa.js", "faixa_dados.js", "gestos.js", "icone-180.png", "icone-512.png", "icones.js", "index.html", "leitor.js", "letras.js", "manifest.webmanifest", "modelo.js", "pesos.js", "pesos_letras.js", "rede.js", "verovio.js"];
 // ?v= evita que a rede devolva um arquivo velho guardado no caminho e misture duas versoes.
 const baixar = c => Promise.all(A.map(async u => { const r = await fetch(u + "?v=" + V, { cache: "reload" }); if (!r.ok) throw new Error(u + " " + r.status); await c.put(u, r); }));
 self.addEventListener("install", e => e.waitUntil(caches.open(C).then(baixar).then(() => self.skipWaiting())));
