@@ -23,6 +23,9 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 3px s
 .linha { position: relative; }
 .linha svg { display: block; overflow: visible; }
 .linha g.sel { fill: var(--sel); color: var(--sel); }
+.linha g.duvida { fill: #d96a00; color: #d96a00; }
+.linha g.sel { fill: var(--sel); color: var(--sel); }
+.linha g.saindo { opacity: .2; }
 .linha g.vaga { opacity: .45; }
 #cursor { position: absolute; width: 2px; background: var(--sel); pointer-events: none; z-index: 2; }
 #cursor.v1 { background: #12813c; } #cursor.v2 { background: #c15c00; } #cursor.v3 { background: #a3247e; }
@@ -51,3 +54,8 @@ dialog .chk { display: flex; align-items: center; gap: 9px; min-height: 40px; ma
 .lista small { color: #596273; } .musica { font-family: Georgia, serif; font-style: italic; font-weight: 700; font-size: 19px; }
 #quadro { width: 100%; height: 220px; border: 1px solid var(--linha); border-radius: 9px; touch-action: none; background: #fff; }
 @media (max-width: 1000px) { #barra { flex-wrap: wrap; overflow: visible; gap: 6px; } #titulo { flex: 1 1 200px !important; } }
+#area[data-f=borracha] { cursor: none; } #area[data-f=laco] { cursor: crosshair; }
+#pronto { position: absolute; z-index: 4; min-height: 38px; background: var(--azul); color: #fff; border-color: var(--azul); box-shadow: 0 3px 10px #0003; } #pronto.ruim { background: #c65f00; border-color: #c65f00; }
+#opcoes { position: absolute; z-index: 4; display: flex; gap: 4px; padding: 6px; background: #fff; border: 1px solid #b9bec8; border-radius: 11px; box-shadow: 0 5px 18px #0004; }
+#opcoes button { width: 46px; height: 46px; padding: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; font-size: 22px; line-height: 1; } #opcoes small { font-size: 10px; } #opcoes svg { width: 40px; height: 36px; } #opcoes button.on { background: #9cc3f7; border-color: #4b86d1; color: var(--texto); }
+@media (min-width: 1001px) and (max-width: 1250px) { #barra { gap: 5px; padding-left: 6px; padding-right: 6px; } #barra button { padding-left: 8px; padding-right: 8px; min-width: 32px; } #titulo { display: none; } }

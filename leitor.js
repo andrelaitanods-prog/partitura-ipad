@@ -1,0 +1,219 @@
+/* Le um compasso inteiro de tinta: agrupa os tracos em simbolos (rede.js), acha barras e cabecas,
+   e usa a soma dos tempos para decidir as notas duvidosas. y = 0 na linha de cima da pauta, 4 na de baixo. */
+"use strict";
+const Leitor = (() => {
+  const R = typeof Rede !== "undefined" ? Rede : require("./rede.js"), cx = R.caixa, C = Object.fromEntries(R.CLASSES.map((c, i) => [c, i]));
+  const NOTAS = ["quarter", "half", "eighth", "16th", "32nd", "64th"], NIVEL = ["quarter", "eighth", "16th", "32nd", "64th"], PAUSAS = { pausa4: "quarter", pausa8: "eighth", pausa16: "16th", pausa32: "32nd" };
+  const Q = { whole: 4, half: 2, quarter: 1, eighth: .5, "16th": .25, "32nd": .125, "64th": .0625 };
+  const comp = t => { let L = 0; for (let i = 1; i < t.length; i++) L += Math.hypot(t[i].x - t[i - 1].x, t[i].y - t[i - 1].y); return L; };
+  const reta = t => { const L = comp(t); return L ? Math.hypot(t[t.length - 1].x - t[0].x, t[t.length - 1].y - t[0].y) / L : 0; };
+  function passoFixo(t, d = .12) { const r = [t[0]]; for (let i = 1; i < t.length; i++) { const a = t[i - 1], b = t[i], L = Math.hypot(b.x - a.x, b.y - a.y), n = Math.ceil(L / d); for (let k = 1; k <= n; k++) r.push({ x: a.x + (b.x - a.x) * k / n, y: a.y + (b.y - a.y) * k / n }); } return r; }
+  function inversoes(t) { let n = 0, s = 0, ref = t[0].x; for (const p of t) { const d = p.x - ref; if (Math.abs(d) < .35) continue; const k = Math.sign(d); if (s && k !== s) n++; s = k; ref = p.x; } return n; }
+  /** Maior pedaco quase reto e vertical (ou horizontal, com deitado) do traco. */
+  function trecho(t, deitado) {
+    let m = null; const A = deitado ? "y" : "x", B = deitado ? "x" : "y", incl = deitado ? .55 : .42;
+    for (let i = 0; i < t.length - 2; i++) for (let j = t.length - 1; j > i + 2; j--) {
+      const db = Math.abs(t[j][B] - t[i][B]);
+      if (db < 1.1 || (m && db <= m.L)) continue;
+      if (Math.abs(t[j][A] - t[i][A]) > incl * db + .12) continue;
+      let ok = true; const s = Math.sign(t[j][B] - t[i][B]); let topo = t[i][B] * s;
+      for (let k = i + 1; k <= j; k++) { const u = (t[k][B] - t[i][B]) / (t[j][B] - t[i][B] || 1), v = t[i][A] + (t[j][A] - t[i][A]) * u; if (Math.abs(t[k][A] - v) > .2 + .06 * db || t[k][B] * s < topo - .25) { ok = false; break; } topo = Math.max(topo, t[k][B] * s); }
+      if (ok) m = { i, j, L: db };
+    }
+    return m;
+  }
+  const memoH = new WeakMap(), haste = t => { if (!memoH.has(t)) memoH.set(t, haste0(t)); return memoH.get(t); };
+  function haste0(t) { const m = trecho(t); if (!m) return null; const a = t[m.i], b = t[m.j], [c, d] = a.y < b.y ? [a, b] : [b, a]; return { x0: c.x, y0: c.y, x1: d.x, y1: d.y, L: m.L, i: m.i, j: m.j, x: (c.x + d.x) / 2 }; }
+
+  // ---------- barras de colcheia ----------
+  function acharBarras(ts) {
+    // haste-barra-haste num traco so: corta nos cantos
+    const partes = [];
+    for (const t of ts) {
+      const b = cx([t]); let feito = false;
+      if (b.w > 1.4 && b.h > 1.6) {
+        const m = trecho(t, true);
+        if (m && m.L > 1.3) {
+          const a = t.slice(0, m.i + 1), z = t.slice(m.j), va = a.length > 3 && haste(a), vz = z.length > 3 && haste(z), y = (t[m.i].y + t[m.j].y) / 2;
+          const ponta = v => v && v.L > 1.4 && Math.min(Math.abs(v.y0 - y), Math.abs(v.y1 - y)) < 1;
+          if (ponta(va) && ponta(vz) || (ponta(va) || ponta(vz)) && m.L > 1.7 && ts.length > 1) { if (a.length > 2 && comp(a) > .3) partes.push({ t: a, o: t }); partes.push({ t: t.slice(m.i, m.j + 1), o: t, barra: true }); if (z.length > 2 && comp(z) > .3) partes.push({ t: z, o: t }); feito = true; }
+        }
+      }
+      if (!feito) partes.push({ t, o: t });
+    }
+    partes.forEach(p => { p.b = cx([p.t]); p.h = haste(p.t); if (p.h && p.h.L < 1.6) p.h = null; });
+    const hs = partes.filter(p => p.h && !p.barra), barras = [];
+    for (const p of partes) {
+      const { b, t } = p; if (b.w < 1.1 || (!p.barra && (b.h > b.w * .85 + .3 || reta(t) < .8))) continue;
+      const em = x => { let m = t[0]; for (const q of t) if (Math.abs(q.x - x) < Math.abs(m.x - x)) m = q; return m.y; };
+      const toca = hs.filter(q => q !== p).map(q => { const h = q.h, sobe = Math.abs(em(h.x0) - h.y0) < Math.abs(em(h.x1) - h.y1), x = sobe ? h.x0 : h.x1, y = sobe ? h.y0 : h.y1; return { q, x, sobe, d: Math.abs(em(x) - y), dx: Math.max(0, b.x0 - x, x - b.x1) }; })
+        .filter(z => z.dx < .6 && z.d < Math.min(1.6, z.q.h.L * .52));
+      const lado = toca.filter(z => z.sobe).length * 2 >= toca.length, us = toca.filter(z => z.sobe === lado).sort((a, z) => a.x - z.x);
+      if (us.length >= 2 && us[us.length - 1].x - us[0].x > 1.05) { p.barra = true; barras.push({ p, us, sobe: lado }); } else if (p.barra) p.barra = false;
+    }
+    // segunda barra: paralela a uma ja achada, um pouco mais perto da cabeca
+    for (const { us, sobe } of [...barras]) for (const p of partes) {
+      const { b, t } = p; if (p.barra || b.w < 1.1 || b.h > b.w * .6 + .35 || reta(t) < .8) continue;
+      const em = x => { let m = t[0]; for (const q of t) if (Math.abs(q.x - x) < Math.abs(m.x - x)) m = q; return m.y; };
+      const vs = us.filter(u => u.q !== p && Math.max(0, b.x0 - u.x, u.x - b.x1) < .6 && (u.sobe ? em(u.x) - u.q.h.y0 : u.q.h.y1 - em(u.x)) < u.q.h.L * .72 && (u.sobe ? em(u.x) - u.q.h.y0 : u.q.h.y1 - em(u.x)) > -1.3);
+      if (vs.length >= 2) { p.barra = true; barras.push({ p, us: vs, sobe }); }
+    }
+    barras.forEach(({ us }) => { const g = us.map(u => u.q.grupo).find(Boolean) || {}; us.forEach(u => u.q.grupo = g); });
+    for (const { p, us, sobe } of barras) for (const { q } of us) { q.nivel = (q.nivel || 0) + 1; q.ponta = sobe ? "cima" : "baixo"; }
+    // meia barra (colcheia pontuada + semicolcheia)
+    for (const p of partes) if (!p.barra && p.b.w > .3 && p.b.w < 2 && p.b.h < .8 && reta(p.t) > .85) {
+      const q = hs.find(q => q !== p && q.nivel && Math.max(0, p.b.x0 - q.h.x, q.h.x - p.b.x1) < .45 && Math.abs(p.b.cy - (q.ponta === "cima" ? q.h.y0 : q.h.y1)) < 1.5); if (q) { q.nivel++; p.barra = true; }
+    }
+    return partes;
+  }
+
+  // ---------- agrupamento ----------
+  const perto = (a, b) => { const dx = Math.max(0, a.b.x0 - b.b.x1, b.b.x0 - a.b.x1), dy = Math.max(0, a.b.y0 - b.b.y1, b.b.y0 - a.b.y1); if (dx > .95 || dy > .95) return 9; let m = 9; for (const p of a.t) for (const q of b.t) { const d = Math.hypot(p.x - q.x, p.y - q.y); if (d < m) m = d; } return m; };
+  const lp = p => -Math.log(Math.max(p, 1e-4));
+  function custo(g, r) { // menor custo de explicar o grupo com uma classe
+    const b = g.b, n = g.is.length; let m = { k: 9e9 };
+    const nivel = Math.max(0, ...g.ps.map(p => p.nivel || 0)), pn = NOTAS.reduce((s, c) => s + r.p[C[c]], 0);
+    for (let c = 0; c < r.p.length; c++) {
+      const nome = R.CLASSES[c]; let k = lp(nivel && c < 6 ? pn / 6 * (c === 0 ? 6 : 1) : r.p[c]) + .8;
+      if (nome === "lixo") k += 2.6 * n; else if (nome === "haste") k += nivel ? 6 : 1.8; else if (nome === "cheia") k += 1.6;
+      else if (nivel && c > 5) k += 4;
+      if (nome.startsWith("pausa")) k += Math.max(0, Math.abs(b.cy - 2) - 1.2) * 1.3 + Math.max(0, .8 - b.h) * (nome === "pausaBloco" ? 0 : 3);
+      if (nome === "ponto" && Math.max(b.w, b.h) > .7) k += 3 * (Math.max(b.w, b.h) - .7); if (c > 5 && nome !== "ponto" && Math.max(b.w, b.h) < .3) k += 4; if (c < 6 && b.h < 1.7) k += (1.7 - b.h) * 3;
+      if (n > 1 && ["arco", "traco", "haste", "ponto"].includes(nome)) k += 1.5;
+      if (k < m.k) m = { k, c, nome };
+    }
+    return m;
+  }
+  function agrupar(ps, espiar) {
+    const N = ps.length, viz = ps.map(() => []); for (let i = 0; i < N; i++) for (let j = i + 1; j < N; j++) if (perto(ps[i], ps[j]) < .95) { viz[i].push(j); viz[j].push(i); }
+    const cand = ps.map((p, i) => {
+      const vistos = new Set(), lista = [], fila = [[i]];
+      while (fila.length && lista.length < 90) {
+        const is = fila.shift(), k = is.join(); if (vistos.has(k)) continue; vistos.add(k);
+        const g = { is, ps: is.map(j => ps[j]) }; g.b = cx(g.ps.map(q => q.t)); if (is.length > 1 && (g.b.w > 3.6 || g.b.h > 8 || g.ps.filter(q => q.nivel).length > 1)) continue;
+        lista.push(g); if (is.length < 6) for (const j of new Set(is.flatMap(a => viz[a]))) if (j > i && !is.includes(j)) fila.push([...is, j].sort((a, b) => a - b));
+      }
+      for (const g of lista) { g.r = R.classificar(g.ps.map(q => q.t)); g.m = custo(g, g.r);
+        if (g.is.length > 1) for (const q of g.ps) if (Math.max(q.b.w, q.b.h) < .5 && Math.min(...g.ps.filter(z => z !== q).map(z => perto(q, z))) > .28) g.m = { ...g.m, k: g.m.k + 2.6 };  }
+      return lista;
+    });
+    if (espiar) return cand;
+    const memo = new Map();
+    const res = usado => { // cobre sempre o primeiro traco livre
+      let i = 0; while (i < N && usado[i] === "1") i++; if (i === N) return { k: 0, gs: null }; if (memo.has(usado)) return memo.get(usado);
+      let m = { k: 1e9 };
+      for (const g of cand[i]) { if (g.is.some(j => usado[j] === "1")) continue; if (g.m.k >= m.k) continue; const u = usado.split(""); g.is.forEach(j => u[j] = "1"); const z = res(u.join("")); if (z.k + g.m.k < m.k) m = { k: z.k + g.m.k, g, gs: z }; }
+      memo.set(usado, m); return m;
+    };
+    const r = []; let z = res("0".repeat(N)); while (z && z.g) { r.push(z.g); z = z.gs; } return r;
+  }
+
+  // ---------- onde esta a cabeca ----------
+  function cabecas(g) {
+    let h = null, dono = null; for (const p of g.ps) { const q = haste(p.t); if (q && (!h || q.L > h.L)) { h = q; dono = p; } }
+    const pecas = [], por = t => { if (t.length < 2 && g.ps.length > 1) return; const b = cx([t]); if (b.h > 2.1 || b.w > 3) return; const { p } = R.classificar([t]); pecas.push({ b, ph: p[C.cheia] + p[C.aberta] + p[C.ponto] + p[C.pausaBloco] * .6 }); };
+    for (const p of g.ps) if (p !== dono) por(p.t);
+    if (!h) { const b = cx(g.ps.map(p => p.t)); return { h: null, cs: [{ x: b.cx, y: b.cy }] }; }
+    for (const t of [dono.t.slice(0, h.i + 1), dono.t.slice(h.j)]) if (comp(t) > .45) por(t);
+    const nota = (q, cima) => { const y = cima ? h.y0 : h.y1, x = cima ? h.x0 : h.x1, d = Math.max(0, Math.abs(q.b.cy - y) - .5); if (d > 1.3) return 0; const lado = (cima ? q.b.cx - x : x - q.b.cx); return q.ph + .3 * Math.max(-1, Math.min(1, lado * 2)) - d * .35 + .05; };
+    const melhor = cima => Math.max(0, ...pecas.map(q => nota(q, cima)));
+    const ponta = g.ps.find(p => p.ponta)?.ponta, cima = ponta ? ponta === "baixo" : melhor(true) > melhor(false);
+    const y = cima ? h.y0 : h.y1, lista = pecas.map(q => ({ q, n: nota(q, cima) })).sort((a, b) => b.n - a.n), cs = [];
+    lista.forEach(({ q, n }, i) => {
+      const noFim = Math.abs(q.b.cy - y) < 1.5; if (i > 0 && g.m && !["quarter", "half"].includes(g.m.nome) && (Math.abs(q.b.cy - y) > h.L * .45 || (!cima && q.b.cx > h.x + .3))) return; // bandeirola nao e nota do acorde
+      if (!(i === 0 && n > .1) && !(q.ph > .55 && (noFim || q.b.w > .5) && q.b.h > .15)) return;
+      const j = cs.find(c => Math.abs(c.b.cy - q.b.cy) < .6 && Math.abs(c.b.cx - q.b.cx) < 1); if (j) { const u = { x0: Math.min(j.b.x0, q.b.x0), x1: Math.max(j.b.x1, q.b.x1), y0: Math.min(j.b.y0, q.b.y0), y1: Math.max(j.b.y1, q.b.y1) }; j.b = { ...u, cx: (u.x0 + u.x1) / 2, cy: (u.y0 + u.y1) / 2 }; } else cs.push({ b: q.b });
+    });
+    if (!cs.length) cs.push({ b: { cx: cima ? h.x0 : h.x1, cy: y } });
+    return { h, cima, cs: cs.map(c => ({ x: c.b.cx, y: c.b.cy })) };
+  }
+
+  /** ctx: {notas: ja escritas, livre: seminimas ainda vagas no compasso} */
+  function ler(tracos, ctx) {
+    const cmds = [], velhas = ctx.notas || [], estranhos = [];
+    let ts = tracos.filter(t => t.length);
+    if (ts.length === 1) { const b = cx(ts); if (b.w < .4 && b.h < .4) { const a = velhas.find(n => Math.abs(n.x - b.cx) < .8 && (n.pausa || Math.abs(n.y - b.cy) < .55)); if (a) return { cmds: [{ tipo: "selecionar", id: a.id }], estranhos }; } }
+    ts = ts.filter(t => { const b = cx([t]); if (b.w < 1.3 || inversoes(t) < 4) return true;
+      const ids = velhas.filter(n => n.x > b.x0 - .3 && n.x < b.x1 + .3 && (n.pausa || (n.y > b.y0 - .7 && n.y < b.y1 + .7))).map(n => n.id); if (ids.length) cmds.push({ tipo: "apagar", ids }); return !ids.length; });
+    const fora = new Set(cmds.flatMap(c => c.ids || [])), antigas = velhas.filter(n => !fora.has(n.id));
+    const origem = new Map(ts.map(t => [passoFixo(t), t])), partes = acharBarras([...origem.keys()]);
+    const ps = partes.filter(p => !p.barra).sort((a, b) => a.b.x0 - b.b.x0), gs = agrupar(ps);
+    const saida = [], soltas = [], acids = [], pontos = [], marcas = [], hastes = [];
+    for (const g of gs) {
+      const nome = g.m.nome, tr = [...new Set(g.ps.map(p => origem.get(p.o)))], base = { tr, p: g.r.p, cl: nome, ts: g.ps.map(p => p.t) }; g.tr = tr;
+      if (NOTAS.includes(nome)) {
+        const c = cabecas(g), nivel = Math.max(0, ...g.ps.map(p => p.nivel || 0)), op = {}; if (nivel) base.grupo = g.ps.find(p => p.grupo)?.grupo;
+        if (nivel) { op[NIVEL[Math.min(4, nivel)]] = 0; if (nivel < 4) op[NIVEL[nivel + 1]] = 5; if (nivel > 1) op[NIVEL[nivel - 1]] = 4.6; } else for (const n of NOTAS) op[n] = lp(g.r.p[C[n]]) + ({ "32nd": .8, "64th": 2 }[n] || 0);
+        saida.push({ tipo: "nota", x: c.cs[0].x, cabecas: c.cs, h: c.h, op, pontos: 0, ...base });
+      } else if (nome === "aberta") saida.push({ tipo: "nota", x: g.b.cx, cabecas: [{ x: g.b.cx, y: g.b.cy }], op: { whole: 0 }, semHaste: true, pontos: 0, ...base });
+      else if (nome === "pausaBloco") { const y = g.b.cy; saida.push({ tipo: "pausa", x: g.b.cx, op: { whole: Math.max(0, y - 1.5) * 4, half: Math.max(0, 1.5 - y) * 4 }, pontos: 0, ...base }); }
+      else if (PAUSAS[nome]) { const op = {}; for (const c in PAUSAS) op[PAUSAS[c]] = lp(g.r.p[C[c]]); saida.push({ tipo: "pausa", x: g.b.cx, op, pontos: 0, ...base }); }
+      else if (nome === "cheia") soltas.push({ g, base }); else if (nome === "haste") hastes.push({ g, base, h: haste(g.ps[0].t) || { x: g.b.cx, x0: g.b.cx, x1: g.b.cx, y0: g.b.y0, y1: g.b.y1 } });
+      else if (["sustenido", "bemol", "bequadro", "dobrado"].includes(nome)) acids.push({ alter: { sustenido: 1, bemol: -1, bequadro: 0, dobrado: 2 }[nome], b: g.b, g, base });
+      else if (nome === "ponto") pontos.push(g); else marcas.push({ nome, g });
+    }
+    // semibreve que ganhou haste, cabeca longe da haste, cabeca a mais no acorde
+    for (const H of hastes) {
+      const pertoDe = (x, y) => Math.max(0, Math.abs(x - H.h.x) - .6) < .9 && y > H.h.y0 - 1.1 && y < H.h.y1 + 1.1;
+      const w = saida.find(n => n.semHaste && pertoDe(n.x, n.cabecas[0].y)), s = soltas.find(z => !z.usada && pertoDe(z.g.b.cx, z.g.b.cy)), v = antigas.find(n => n.tipo === "whole" && pertoDe(n.x, n.y));
+      if (w) { w.op = { half: 0, quarter: 1.5 }; w.semHaste = false; w.h = H.h; w.tr.push(...H.g.tr); } else if (s) { s.usada = true; saida.push({ tipo: "nota", x: s.g.b.cx, cabecas: [{ x: s.g.b.cx, y: s.g.b.cy }], h: H.h, op: { quarter: 0, half: 1.8, eighth: 2.2 }, pontos: 0, ...s.base, tr: [...s.g.tr, ...H.g.tr] }); }
+      else if (v) cmds.push({ tipo: "valor", id: v.id, valor: "half" }); else if (H.g.b.h < 3.4) estranhos.push(...H.g.tr);
+    }
+    for (const s of soltas) if (!s.usada) {
+      const { cx: x, cy: y } = s.g.b, n = saida.find(n => n.h && Math.abs(n.h.x - x) < 1.5 && y > n.h.y0 - .8 && y < n.h.y1 + .8), v = antigas.find(n => !n.pausa && Math.abs(n.x - x) < .9);
+      if (n) n.cabecas.push({ x, y }); else if (v) cmds.push({ tipo: "somar", id: v.id, y }); else if (Math.max(s.g.b.w, s.g.b.h) < .55) pontos.push(s.g); else saida.push({ tipo: "nota", x, cabecas: [{ x, y }], op: { quarter: 1, half: 2.5, eighth: 2.5 }, incerta: true, pontos: 0, ...s.base });
+    }
+    const cab = () => [...saida.filter(n => n.tipo === "nota").flatMap(n => n.cabecas.map(c => ({ x: c.x, y: c.y, nova: n, c }))), ...antigas.filter(n => !n.pausa).map(n => ({ x: n.x, y: n.y, id: n.id }))];
+    for (const p of pontos) {
+      const { cx: x, cy: y } = p.b, l = [...cab(), ...saida.filter(n => n.tipo === "pausa").map(n => ({ x: n.x, y: 1.8, nova: n })), ...antigas.filter(n => n.pausa).map(n => ({ x: n.x, y: 1.8, id: n.id }))];
+      const lado = l.filter(c => x - c.x > .45 && x - c.x < 2.8 && Math.abs(c.y - y) < 1.05).sort((a, b) => b.x - a.x)[0], v = cab().filter(c => Math.abs(c.x - x) < .95 && Math.abs(c.y - y) > .55 && Math.abs(c.y - y) < 3.2).sort((a, b) => Math.abs(a.y - y) - Math.abs(b.y - y))[0];
+      if (lado && !(v && Math.abs(v.x - x) < .4)) { if (lado.nova) { if (lado.nova.pontos < 2) lado.nova.pontos++; } else cmds.push({ tipo: "ponto", id: lado.id }); } else if (v) cmds.push({ tipo: "artic", alvo: v, nome: "staccato" });
+    }
+    for (const a of acids.sort((p, q) => q.b.cx - p.b.cx)) {
+      const y = a.alter === -1 ? a.b.y1 - Math.min(.6, a.b.h * .25) : a.b.cy, t = cab().filter(c => c.x > a.b.cx + .2 && c.x - a.b.x1 < 3.2 && Math.abs(c.y - y) < 1.9 && c.c?.alter === undefined).sort((p, q) => Math.abs(p.y - y) * 1.5 + p.x - (Math.abs(q.y - y) * 1.5 + q.x))[0];
+      if (!t) estranhos.push(...a.g.tr); else if (t.c) { t.c.alter = a.alter; t.nova.tr.push(...a.g.tr); } else cmds.push({ tipo: "acid", id: t.id, alter: a.alter });
+    }
+    for (const { nome, g } of marcas) {
+      const b = g.b, todas = cab(), junto = todas.filter(c => Math.abs(c.x - b.cx) < 1).sort((a, c) => Math.abs(a.y - b.cy) - Math.abs(c.y - b.cy))[0];
+      if ((nome === "arco" || nome === "traco") && b.w > 1.8) {
+        const p = x => todas.filter(c => Math.abs(c.x - x) < 1.8 && Math.abs(c.y - b.cy) < 6).sort((a, c) => Math.abs(a.x - x) - Math.abs(c.x - x))[0], e = p(b.x0), d = p(b.x1);
+        if (e && d && Math.abs(e.x - d.x) > .8) { cmds.push({ tipo: "ligadura", de: e, ate: d }); continue; }
+      }
+      const velha = antigas.find(n => n.hasteX !== undefined && Math.abs(n.hasteY - b.cy) < 1.7 && b.x0 < n.hasteX + .5 && b.x1 > n.hasteX - .3 && Math.abs(n.y - b.cy) > 1.2), k = velha ? NIVEL.indexOf(velha.tipo) : -1;
+      if (k >= 0 && k < 4 && b.w < 2.4) { cmds.push({ tipo: "valor", id: velha.id, valor: NIVEL[k + 1] }); continue; }
+      if (nome === "traco" && b.w < 3.2 && junto && Math.abs(junto.y - b.cy) < .8) continue; // linha suplementar
+      const n = { acento: "accent", marcato: "strong-accent", arcoCima: "up-bow", arcoBaixo: "down-bow", fermata: "fermata", traco: "tenuto" }[nome];
+      if (n && junto && Math.abs(junto.y - b.cy) < 6) cmds.push({ tipo: "artic", alvo: junto, nome: n }); else if (nome !== "traco" || (b.cy > -.6 && b.cy < 4.6)) estranhos.push(...g.tr);
+    }
+    saida.sort((a, b) => a.x - b.x); ritmo(saida, ctx.livre);
+    return { cmds: [...cmds.filter(c => c.tipo === "apagar"), ...saida, ...cmds.filter(c => c.tipo !== "apagar")], estranhos: [...new Set(estranhos)] };
+  }
+  /** Escolhe os valores: o conjunto mais provavel que feche o compasso, ou o que cabe nele.
+      As notas presas na mesma barra mudam juntas (uma barra a mais ou a menos). */
+  function ritmo(ns, livre) {
+    if (!ns.length) return;
+    const U = 256, dur = (t, p) => Math.round(Q[t] * (2 - 2 ** -p) * U), alvo = livre === undefined ? null : Math.round(livre * U);
+    const grupos = [...new Set(ns.map(n => n.grupo).filter(Boolean))].slice(0, 5); let geral = null;
+    const base = new Map(ns.map(n => [n, Object.entries(n.op).sort((a, b) => a[1] - b[1])[0][0]]));
+    for (let c = 0; c < 3 ** grupos.length; c++) {
+      const muda = new Map(grupos.map((g, i) => [g, Math.floor(c / 3 ** i) % 3])); let est = new Map([[0, { k: [...muda.values()].reduce((s, d) => s + [0, 3.6, 3.6][d], 0), l: null }]]);
+      for (const n of ns) {
+        const d0 = muda.get(n.grupo) || 0, menor = Math.min(...Object.values(n.op)), op = [];
+        for (let [t, k] of Object.entries(n.op)) if (k - menor < 5.5) {
+          if (d0) { const i = NIVEL.indexOf(t) + (d0 === 1 ? 1 : -1); if (i < 1 || i > 3) continue; t = NIVEL[i]; }
+          for (let p = 0; p <= 2; p++) { const d = Math.abs(p - n.pontos); if (d > 1 || (p > 1 && !n.pontos)) continue; op.push({ t, p, k: k - menor + (d ? (p < n.pontos ? 4 : 3.4) : 0) }); }
+        }
+        const nx = new Map(); for (const [s, z] of est) for (const o of op) { const u = s + dur(o.t, o.p), k = z.k + o.k, v = nx.get(u); if (!v || k < v.k) nx.set(u, { k, o, l: z }); } est = nx;
+      }
+      for (const [s, z] of est) { const k = z.k + (alvo === null || s === alvo ? 0 : s < alvo ? 3 : 9); if (!geral || k < geral.k) geral = { k, z }; }
+    }
+    let m = geral.z;
+    for (let i = ns.length - 1; i >= 0; i--) {
+      const n = ns[i], o = m.o; n.valor = o.t; n.pontos = o.p; m = m.l;
+      const l = Object.entries(n.op).sort((a, b) => a[1] - b[1]); n.alts = [...new Set([o.t, ...l.map(x => x[0])])].slice(0, 4);
+      n.duvida = !!n.incerta || o.k > .7 || o.t !== base.get(n) || (l[1] && l[1][1] - l[0][1] < 1.2);
+    }
+  }
+  return { ler, cabecas, acharBarras, haste, inversoes, agrupar, passoFixo };
+})();
+if (typeof module !== "undefined") module.exports = Leitor; if (typeof window !== "undefined") window.Leitor = Leitor;

@@ -1,2 +1,3 @@
 Verovio 6.5.0 (verovio.js): LGPL-3.0, https://github.com/rism-digital/verovio
+Reconhecimento (pesos.js): treinado com o conjunto HOMUS (Calvo-Zaragoza e Oncina, 2014), revisao de A. Pacha
 Icones do keypad: contornos da fonte Bravura, SIL Open Font License 1.1, https://github.com/steinbergmedia/bravura

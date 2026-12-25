@@ -2,7 +2,9 @@
 "use strict";
 const $ = s => document.querySelector(s);
 const area = $("#area"), folha = $("#folha"), tela = $("#tinta"), dlg = $("#dlg");
-const cfg = Object.assign({ escala: 75, espera: 750, dedo: false, keypad: true, meus: {} }, JSON.parse(localStorage.getItem("partitura-cfg") || "{}"));
+const cfg = Object.assign({ escala: 75, dedo: false, keypad: true, meus: [] }, JSON.parse(localStorage.getItem("partitura-cfg") || "{}"));
+if (!Array.isArray(cfg.meus)) cfg.meus = [];
+let ferr = "lapis";
 const salvarCfg = () => localStorage.setItem("partitura-cfg", JSON.stringify(cfg));
 
 let P = null, reg = null, vrv = null, linhas = [], visiveis = [];
@@ -20,7 +22,7 @@ function montar() {
   const h = document.createElement("h1"); h.textContent = P.titulo; folha.append(h);
   linhas.forEach(l => obs.unobserve(l.div)); linhas = [];
   const cabe = Math.max(8, larg / S - 14); let a = 0, soma = 0;
-  const peso = m => Math.max(14, ...visiveis.map(p => Math.max(0, ...[...P.ler(p, m).vozes.values()].map(v => v.evs.length)) * 3.6 + 3));
+  const peso = m => Math.max(21, ...visiveis.map(p => Math.max(0, ...[...P.ler(p, m).vozes.values()].map(v => v.evs.length)) * 3.6 + 3));
   const fechar = b => {
     const div = document.createElement("div"); div.className = "linha"; div.style.minHeight = vis.length * S * 9 + "px";
     const l = { a, b, div, geo: null, feita: false }; div._l = l; linhas.push(l); folha.append(div); a = b;
@@ -29,14 +31,14 @@ function montar() {
   fechar(P.total);
   for (const id of ["cursor", "tocando"]) { const c = document.createElement("div"); c.id = id; c.hidden = true; folha.append(c); }
   linhas.forEach(l => obs.observe(l.div));
-  desenhar(linhas[0]); marcar();
+  desenhar(linhas[0]); marcar(); if (blocos.length) remapear();
 }
 const obs = new IntersectionObserver(es => { for (const e of es) if (e.isIntersecting && !e.target._l.feita) { desenhar(e.target._l); marcar(); } }, { root: area, rootMargin: "500px" });
 
 function desenhar(l) {
   const larg = area.clientWidth - 28;
   vrv.setOptions({ breaks: "auto", pageWidth: Math.max(100, larg * 100 / cfg.escala), pageHeight: 60000, adjustPageHeight: true, minLastJustification: 0, header: "none", footer: "none",
-    scale: cfg.escala, pageMarginTop: 60, pageMarginBottom: 60, pageMarginLeft: 10, pageMarginRight: 10, spacingLinear: 0.3, spacingNonLinear: 0.55, spacingStaff: 14, mnumInterval: 1, svgRemoveXlink: true });
+    scale: cfg.escala, pageMarginTop: 60, pageMarginBottom: 60, pageMarginLeft: 10, pageMarginRight: 10, spacingLinear: 0.3, spacingNonLinear: 0.55, spacingStaff: 14, mnumInterval: 1, measureMinWidth: 30, svgRemoveXlink: true });
   vrv.loadData(P.trecho(l.a, l.b, visiveis));
   l.div.innerHTML = vrv.renderToSVG(1);
   l.div.style.minHeight = ""; l.feita = true; l.geo = null;
@@ -46,7 +48,7 @@ function desenhar(l) {
 function atualizar(ms) {
   if (linhas.at(-1).b !== P.total) { const y = area.scrollTop; montar(); linhas.forEach(l => { if (l.div.offsetTop < y + area.clientHeight) desenhar(l); }); area.scrollTop = y; }
   else for (const l of linhas) if (l.feita && ms.some(m => m >= l.a && m < l.b)) desenhar(l);
-  marcar(); guardarLogo();
+  marcar(); if (blocos.length) remapear(); guardarLogo();
 }
 function mudou(fn, ms) {
   const antes = P.pilha.length, r = tentar(fn);
@@ -95,7 +97,10 @@ function posDaNota(id) { const a = P.achar(id); return a && { p: a.p, s: a.s, vi
 function marcar() {
   folha.querySelectorAll("g.sel").forEach(g => g.classList.remove("sel"));
   sel = sel.filter(id => P.nota(id));
+  folha.querySelectorAll("g.duvida").forEach(g => g.classList.remove("duvida"));
+  for (const [id, e] of escritas) if (e.duvida) folha.querySelector("#" + id)?.classList.add("duvida");
   for (const id of sel) folha.querySelector("#" + CSS.escape(id))?.classList.add("sel");
+  document.querySelectorAll("[data-f]").forEach(b => b.classList.toggle("on", b.dataset.f === ferr)); area.dataset.f = ferr;
   const c = $("#cursor");
   if (c) {
     c.hidden = !entrada || !cursor;
@@ -280,13 +285,15 @@ function sair() { if (entrada) entrada = false; else sel = []; acidArm = null; l
 
 { // cliques e arrasto do keypad
   const k = $("#keypad"); let d = null;
-  k.addEventListener("click", e => { const b = e.target.closest("button"); if (!b || !P) return; if (b.dataset.aba) { layout = +b.dataset.aba; marcar(); } else if (b.dataset.g) letra(+b.dataset.g, false); else apertar(b.dataset.t); b.blur(); });
+  k.addEventListener("click", e => { const b = e.target.closest("button"); if (!b || !P) return; fecharOpcoes(); if (b.dataset.t !== "esc") entender(false); if (b.dataset.aba) { layout = +b.dataset.aba; marcar(); } else if (b.dataset.g) letra(+b.dataset.g, false); else apertar(b.dataset.t); b.blur(); });
   k.addEventListener("pointerdown", e => { if (!e.target.closest(".pega")) return; const r = k.getBoundingClientRect(); d = { x: e.clientX - r.left, y: e.clientY - r.top }; k.setPointerCapture(e.pointerId); });
   k.addEventListener("pointermove", e => { if (d) Object.assign(k.style, { left: Math.max(0, Math.min(innerWidth - 80, e.clientX - d.x)) + "px", top: Math.max(50, Math.min(innerHeight - 60, e.clientY - d.y)) + "px", right: "auto", bottom: "auto" }); });
   k.addEventListener("pointerup", () => d = null);
 }
 addEventListener("keydown", e => {
   if (!P || dlg.open || e.target.matches("input,select,textarea")) return;
+  if (blocos.some(b => b.ts.length && !b.ruim) && !["Control", "Meta", "Shift", "Alt"].includes(e.key) && !((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z")) { entender(false); if (e.key === "Enter") return e.preventDefault(); }
+  fecharOpcoes();
   const ctrl = e.ctrlKey || e.metaKey, k = e.key, l = k.toLowerCase(), dig = /^(Digit|Numpad)(\d)$/.exec(e.code)?.[2];
   const faz = f => { e.preventDefault(); f(); };
   if (e.altKey && dig >= 1 && dig <= 4) return faz(() => mudarVoz(dig - 1));
@@ -321,11 +328,18 @@ function pontas() {
 }
 function ligar2() { const p = pontas(); if (!p) return avisar("Escolha as notas da ligadura."); const e = mudou(() => P.ligaduraExpressao(...p)); if (e) avisar(e); }
 function grampo(tipo) { const p = pontas(); if (!p) return avisar("Escolha a primeira e a última nota."); mudou(() => P.grampo(...p, tipo)); }
-function desfazer() { const t = P.desfazer(); mudou.u = P.pilha.at(-1); if (t) { if (t.tudo) montar(); else atualizar(tocados(t)); guardarLogo(); } }
-function refazer() { const t = P.refazer(); mudou.u = P.pilha.at(-1); if (t) { if (t.tudo) montar(); else atualizar(tocados(t)); guardarLogo(); } }
+function desfazer() {
+  fecharOpcoes(); if (ativo?.ts.length) { ativo.ts.pop(); ativo.ruim = false; pintar(); botaoPronto(); return; } // com tinta aberta, tira o ultimo traco
+  const t = P.desfazer(); mudou.u = P.pilha.at(-1); if (t) { if (t.tudo) montar(); else atualizar(tocados(t)); guardarLogo(); }
+  if (t?.tinta && !blocos.some(b => b.p === t.tinta.p && b.s === t.tinta.s && b.m === t.tinta.m)) { blocos.push(ativo = { ...t.tinta, ts: t.tinta.ts }); sel = []; marcar(); remapear(); avisar("A tinta voltou. Corrija e toque em Pronto."); } // a tinta volta
+}
+function refazer() { fecharOpcoes(); if (ativo) { blocos = blocos.filter(b => b !== ativo); ativo = null; pintar(); botaoPronto(); } const t = P.refazer(); mudou.u = P.pilha.at(-1); if (t) { if (t.tudo) montar(); else atualizar(tocados(t)); guardarLogo(); } }
 
 // ---------- caneta ----------
-let tracos = [], atual = null, relogio = 0, pautaTinta = null, vermelhos = [];
+/* A tinta fica em blocos, um por compasso e pauta. O bloco so vira nota quando a pessoa sai do compasso,
+   como no StaffPad. Bloco laranja = a conta dos tempos nao fechou; a tinta continua ali para corrigir. */
+let blocos = [], ativo = null, atual = null, riscados = null, lacoPts = null, ligaPend = null;
+const escritas = new Map(); // nota criada pela caneta -> {alts, ts, cl, duvida}
 const ctx = tela.getContext("2d");
 function ajustarTela() {
   const r = area.getBoundingClientRect(), z = devicePixelRatio || 1;
@@ -336,121 +350,279 @@ function pintar() {
   const z = devicePixelRatio || 1; ctx.setTransform(z, 0, 0, z, 0, 0); ctx.clearRect(0, 0, tela.width, tela.height);
   const o = folha.getBoundingClientRect(), a = area.getBoundingClientRect(); ctx.translate(o.left - a.left, o.top - a.top);
   ctx.lineCap = ctx.lineJoin = "round";
-  for (const [ls, cor] of [[vermelhos, "#d33a2c"], [atual ? [...tracos, atual] : tracos, "#1b3f8f"]]) for (const t of ls) {
-    ctx.strokeStyle = ctx.fillStyle = cor;
-    if (t.length === 1) { ctx.beginPath(); ctx.arc(t[0].x, t[0].y, 1.6, 0, 7); ctx.fill(); }
-    for (let i = 1; i < t.length; i++) { ctx.lineWidth = 1.3 + 2.4 * (t[i].f || 0.4); ctx.beginPath(); ctx.moveTo(t[i - 1].x, t[i - 1].y); ctx.lineTo(t[i].x, t[i].y); ctx.stroke(); }
+  for (const b of blocos) if (b.ref) { // compasso em que se esta escrevendo
+    ctx.fillStyle = b.ruim ? "#f08a1a1f" : b === ativo ? "#2b7de918" : "#2b7de90c"; ctx.fillRect(b.ref.x0, b.ref.topo - 1.6 * b.ref.S, b.ref.x1 - b.ref.x0, 7.2 * b.ref.S);
   }
+  const risca = (t, cor) => {
+    ctx.strokeStyle = ctx.fillStyle = cor; if (t.length === 1) { ctx.beginPath(); ctx.arc(t[0].x, t[0].y, 1.6, 0, 7); ctx.fill(); }
+    for (let i = 1; i < t.length; i++) { ctx.lineWidth = 1.3 + 2.4 * (t[i].f || .4); ctx.beginPath(); ctx.moveTo(t[i - 1].x, t[i - 1].y); ctx.lineTo(t[i].x, t[i].y); ctx.stroke(); }
+  };
+  for (const b of blocos) for (const t of b.ts) risca(t, b.ruim ? "#c65f00" : "#1b3f8f");
+  if (atual) risca(atual, "#1b3f8f");
+  if (lacoPts) { ctx.strokeStyle = "#1667d9"; ctx.lineWidth = 1.5; ctx.setLineDash([6, 5]); ctx.beginPath(); lacoPts.forEach((p, i) => i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)); ctx.stroke(); ctx.setLineDash([]); }
+  if (riscados?.p) { ctx.strokeStyle = "#8a4b4b"; ctx.lineWidth = 1.5; ctx.fillStyle = "#ffffffaa"; ctx.beginPath(); ctx.arc(riscados.p.x, riscados.p.y, riscados.r, 0, 7); ctx.fill(); ctx.stroke(); }
 }
-const ehCaneta = e => e.pointerType === "pen" || (cfg.dedo && e.isPrimary && e.button === 0);
-const ponto = e => { const o = folha.getBoundingClientRect(); return { x: e.clientX - o.left, y: e.clientY - o.top, f: e.pressure || 0.4 }; };
+const pautaDe = (p, s, m) => { const l = linhaDe(m), q = l && geo(l).pautas.find(x => x.m === m && x.p === p && x.s === s); return q && { l, q }; };
+const refDe = (l, q) => ({ x0: l.div.offsetLeft + q.x0, x1: l.div.offsetLeft + q.x1, topo: l.div.offsetTop + q.topo, S: q.S });
+/** Depois de redesenhar, leva a tinta pendente para onde o compasso foi parar. */
+function remapear() {
+  for (const b of blocos) {
+    const z = pautaDe(b.p, b.s, b.m); if (!z) { b.ref = null; continue; } const n = refDe(z.l, z.q), v = b.ref; b.ref = n; if (!v) continue;
+    const fx = (n.x1 - n.x0) / (v.x1 - v.x0), fy = n.S / v.S; if (Math.abs(fx - 1) < 1e-3 && Math.abs(fy - 1) < 1e-3 && Math.abs(n.x0 - v.x0) + Math.abs(n.topo - v.topo) < .5) continue;
+    for (const t of b.ts) for (const p of t) { p.x = n.x0 + (p.x - v.x0) * fx; p.y = n.topo + (p.y - v.topo) * fy; }
+  }
+  blocos = blocos.filter(b => b.ref); if (!blocos.includes(ativo)) ativo = null; pintar(); botaoPronto();
+}
+function botaoPronto() {
+  let b = $("#pronto"); if (!b) { b = document.createElement("button"); b.id = "pronto"; b.onclick = () => entender(b.classList.contains("ruim")); }
+  const alvo = ativo || blocos.at(-1); if (!alvo || !alvo.ts.length) { b.remove(); return; }
+  if (b.parentNode !== folha) folha.append(b);
+  b.textContent = alvo.ruim ? "Converter mesmo assim" : "✓ Pronto"; b.classList.toggle("ruim", !!alvo.ruim);
+  Object.assign(b.style, { left: Math.max(4, Math.min(folha.clientWidth - 190, alvo.ref.x1 - 96)) + "px", top: Math.max(2, alvo.ref.topo - 6.4 * alvo.ref.S - 20) + "px" });
+}
+const ehCaneta = e => e.pointerType === "pen" || (e.isPrimary && e.button === 0 && (cfg.dedo || (e.pointerType === "mouse" && ferr !== "lapis")));
+const ponto = e => { const o = folha.getBoundingClientRect(); return { x: e.clientX - o.left, y: e.clientY - o.top, f: e.pressure || .4 }; };
 // No Safari, a caneta tambem rola a tela: isto impede (e segura a palma da mao)
-for (const n of ["touchstart", "touchmove"]) area.addEventListener(n, e => { if (atual || cfg.dedo || [...e.changedTouches].some(t => t.touchType === "stylus")) if (e.cancelable) e.preventDefault(); }, { passive: false });
-let inicioDedo = null;
+for (const n of ["touchstart", "touchmove"]) area.addEventListener(n, e => { if (atual || riscados || lacoPts || cfg.dedo || [...e.changedTouches].some(t => t.touchType === "stylus")) if (e.cancelable && !e.target.closest("button")) e.preventDefault(); }, { passive: false });
+let inicioDedo = null, idCaneta = null;
 area.addEventListener("pointerdown", e => {
-  if (!P) return;
-  if (!ehCaneta(e)) { inicioDedo = atual ? null : { x: e.clientX, y: e.clientY, sh: e.shiftKey }; return; }
+  if (!P || e.target.closest("button")) return;
+  if (!ehCaneta(e)) { inicioDedo = idCaneta !== null ? null : { x: e.clientX, y: e.clientY, sh: e.shiftKey }; return; }
   if (e.pointerType !== "touch") e.preventDefault();
-  clearTimeout(relogio);
-  const p = ponto(e), a = alvo(p.x, p.y);
-  if (tracos.length && pautaTinta && a && (a.q.p !== pautaTinta.p || a.q.s !== pautaTinta.s) && distPauta(p) > pautaTinta.S * 4) entender();
-  if (!tracos.length && a) pautaTinta = { p: a.q.p, s: a.q.s, S: a.q.S, topo: a.oy + a.q.topo };
-  atual = [p]; atual.id = e.pointerId; try { area.setPointerCapture(e.pointerId); } catch { /* evento simulado */ } pintar();
+  fecharOpcoes(); idCaneta = e.pointerId; try { area.setPointerCapture(e.pointerId); } catch { /* evento simulado */ }
+  const p = ponto(e);
+  if (ferr === "borracha") { riscados = { alvos: alvosBorracha(), sai: new Set(), p, r: Math.max(8, .6 * 18 * cfg.escala / 100) }; apagarEm(p); return; }
+  if (ferr === "laco") { lacoPts = [p]; pintar(); return; }
+  escolherBloco(p); atual = [p]; pintar();
 });
-const distPauta = p => Math.max(0, pautaTinta.topo - p.y, p.y - pautaTinta.topo - 4 * pautaTinta.S);
+function escolherBloco(p) {
+  if (ativo?.ref) { // continua no mesmo compasso enquanto estiver perto dele
+    const r = ativo.ref, S = r.S, dy = Math.max(0, r.topo - p.y, p.y - r.topo - 4 * S), a = alvo(p.x, p.y), outra = a && (a.q.p !== ativo.p || a.q.s !== ativo.s);
+    if (p.x > r.x0 - .6 * S && p.x < r.x1 + .5 * S && dy < (outra ? 4 : 9) * S) return;
+    entender(false);
+  }
+  const a = alvo(p.x, p.y); if (!a) return;
+  ativo = blocos.find(b => b.p === a.q.p && b.s === a.q.s && b.m === a.q.m);
+  if (!ativo) blocos.push(ativo = { p: a.q.p, s: a.q.s, m: a.q.m, ts: [], ref: refDe(a.l, a.q) });
+}
 area.addEventListener("pointermove", e => {
-  if (!atual || e.pointerId !== atual.id) return;
-  for (const x of e.getCoalescedEvents?.().length ? e.getCoalescedEvents() : [e]) { const p = ponto(x), u = atual.at(-1); if (Math.hypot(p.x - u.x, p.y - u.y) > 0.6) atual.push(p); }
+  if (e.pointerId !== idCaneta) return;
+  const c = e.getCoalescedEvents?.() || [];
+  for (const x of c.length ? c : [e]) { const p = ponto(x); if (riscados) apagarEm(p); else { const l = atual || lacoPts, u = l?.at(-1); if (l && Math.hypot(p.x - u.x, p.y - u.y) > .6) l.push(p); } }
   pintar();
 });
 const soltar = e => {
-  if (atual && e.pointerId === atual.id) { tracos.push(atual); atual = null; clearTimeout(relogio); relogio = setTimeout(entender, cfg.espera); pintar(); return; }
-  if (inicioDedo && e.type === "pointerup" && Math.hypot(e.clientX - inicioDedo.x, e.clientY - inicioDedo.y) < 9) tocarFolha(ponto(e), inicioDedo.sh);
+  if (e.pointerId === idCaneta) {
+    idCaneta = null;
+    if (riscados) { const r = riscados; riscados = null; fimBorracha(r); } else if (lacoPts) { const l = lacoPts; lacoPts = null; fimLaco(l); }
+    else if (atual) {
+      const t = atual; atual = null; const b = Rede.caixa([t]);
+      if (b.w < 5 && b.h < 5 && !ativo?.ts.length) { const n = notaEm(b.cx, b.cy, .75, .55); if (n) { blocos = blocos.filter(x => x !== ativo); ativo = null; pintar(); botaoPronto(); selecionar(n); abrirOpcoes(n); return; } }
+      if (ativo) { ativo.ts.push(t); ativo.ruim = false; }
+    }
+    pintar(); botaoPronto(); return;
+  }
+  if (inicioDedo && e.type === "pointerup" && Math.hypot(e.clientX - inicioDedo.x, e.clientY - inicioDedo.y) < 9) { fecharOpcoes(); if (blocos.some(b => b.ts.length && !b.ruim)) entender(false); else tocarFolha(ponto(e), inicioDedo.sh); }
   inicioDedo = null;
 };
 area.addEventListener("pointerup", soltar); area.addEventListener("pointercancel", soltar);
 area.addEventListener("scroll", pintar, { passive: true });
-
+function notaEm(x, y, rx, ry) {
+  const a = alvo(x, y); if (!a) return null; let m = null;
+  for (const [id, n] of geo(a.l).notas) { const dx = Math.abs(n.x - a.x) / a.q.S, dy = Math.abs(n.y - a.y) / a.q.S; if (dx < rx && dy < (n.pausa ? 1.4 : ry) && !P.auto.has(id) && (!m || dx + dy < m.d)) m = { id, d: dx + dy }; }
+  return m?.id;
+}
 function tocarFolha(p, somar) {
   const a = alvo(p.x, p.y); if (!a) return;
   const g = geo(a.l), S = a.q.S; let m = null;
-  for (const [id, n] of g.notas) { const d = Math.hypot((n.x - a.x), (n.pausa ? 0.5 : 1) * (n.y - a.y)); if (d < S * 1.5 && (!m || d < m.d)) m = { id, d }; }
-  if (m) return selecionar(m.id, somar);
+  for (const [id, n] of g.notas) { const d = Math.hypot((n.x - a.x), (n.pausa ? .5 : 1) * (n.y - a.y)); if (d < S * 1.5 && (!m || d < m.d)) m = { id, d }; }
+  if (m) { selecionar(m.id, somar); if (!somar) abrirOpcoes(m.id); return; }
   const { evs } = eventos(a.q.p, a.q.m, a.q.s, vi); let t = 0, id = null;
   for (const e of evs) { const n = g.notas.get(e.els[0].getAttribute("id")); if (n && (n.x0 - S < a.x || e === evs[0])) { t = e.t; id = e.els[0].getAttribute("id"); } }
   cursor = { p: a.q.p, s: a.q.s, vi, m: a.q.m, t }; sel = id && !entrada ? [id] : []; marcar();
 }
 
-function entender() {
-  clearTimeout(relogio);
-  if (!tracos.length || !P) return;
-  const lote = tracos, grupos = new Map(); tracos = [];
-  for (const t of lote) { // cada traco vai para o compasso onde esta o seu meio
-    const b = Tinta.caixa(t), a = alvoNaPauta(b.cx, b.cy); if (!a) continue;
-    if (!grupos.has(a.q.m)) grupos.set(a.q.m, { a, ts: [] }); grupos.get(a.q.m).ts.push(t);
+// ---------- da tinta para as notas ----------
+/** Converte os blocos pendentes. Com forcar, aplica tambem o que passou do compasso, ate onde couber. */
+function entender(forcar) {
+  if (!P) return; const lista = blocos.filter(b => b.ts.length && b.ref && (forcar || !b.ruim)); ativo = null;
+  blocos = blocos.filter(b => b.ts.length); for (const b of lista) converter(b, forcar); pintar(); botaoPronto();
+}
+function converter(b, forcar) {
+  const z = pautaDe(b.p, b.s, b.m); if (!z) return;
+  const { l, q } = z, g = geo(l), r = b.ref, conv = p => ({ x: (p.x - r.x0) / r.S, y: (p.y - r.topo) / r.S }), d = P.ler(b.p, b.m), notas = []; let ocupado = 0;
+  for (const v of d.vozes.values()) for (const e of v.evs) if (!P.ehVaga(e)) for (const n of e.els) {
+    const id = n.getAttribute("id"), w = g.notas.get(id); if (!w || +texto(n, "staff", 1) !== b.s) continue;
+    const X = x => (x - q.x0) / q.S, Y = y => (y - q.topo) / q.S;
+    notas.push({ id, x: X(w.x), y: Y(w.y), x0: X(w.x0), x1: X(w.x1), pausa: w.pausa, tipo: texto(n, "type"), hasteX: w.hasteX === undefined ? undefined : X(w.hasteX), hasteY: w.hasteY === undefined ? undefined : Y(w.hasteY) });
   }
-  const ruins = [], falta = []; let ultimo = null;
-  const prontos = [...grupos.values()].sort((x, y) => x.a.q.m - y.a.q.m).map(({ a, ts }) => {
-    const { q, ox, oy } = a, g = geo(a.l), conv = p => ({ x: (p.x - ox) / q.S, y: (p.y - oy - q.topo) / q.S });
-    const { d } = eventos(q.p, q.m, q.s, 0), notas = [];
-    for (const v of d.vozes.values()) for (const e of v.evs) if (!P.ehVaga(e)) for (const n of e.els) {
-      const id = n.getAttribute("id"), z = g.notas.get(id); if (!z || +texto(n, "staff", 1) !== q.s) continue;
-      const c = conv({ x: z.x + ox, y: z.y + oy });
-      notas.push({ id, ...c, x0: (z.x0) / q.S, x1: (z.x1) / q.S, pausa: z.pausa, tipo: texto(n, "type"), hasteX: z.hasteX === undefined ? undefined : z.hasteX / q.S, hasteY: z.hasteY === undefined ? undefined : (z.hasteY - q.topo) / q.S });
-    }
-    const mapa = ts.map(t => t.map(conv)), r = Tinta.reconhecer(mapa, { notas }), volta = l => l.map(x => ts[mapa.indexOf(x)]).filter(Boolean);
-    falta.push(...volta(r.pendentes)); ruins.push(...volta(r.estranhos));
-    return { q, cmds: r.cmds, notas };
-  });
-  if (prontos.some(x => x.cmds.length)) mudou(() => P.editar(() => { for (const x of prontos) ultimo = aplicar(x) || ultimo; }));
-  if (ultimo && P.nota(ultimo)) { entrada = false; selecionar(ultimo); const a = P.achar(ultimo); if (a && !a.e.pausa && !prontos.every(x => x.cmds.every(c => c.tipo === "selecionar"))) bip(P.altura(a.n), a.p, a.m); }
-  tracos = falta;
-  if (ruins.length) { vermelhos = ruins; clearTimeout(entender.t); entender.t = setTimeout(() => { vermelhos = []; pintar(); }, 1100); avisar("Não entendi esse desenho."); }
-  if (falta.length) { clearTimeout(entender.f); entender.f = setTimeout(() => { if (tracos.length && tracos.every(t => falta.includes(t)) && !atual) { tracos = []; pintar(); avisar("Faltou a haste ou a cabeça da nota."); } }, 6000); }
-  pintar();
+  for (const e of eventos(b.p, b.m, b.s, vi).evs) if (!P.ehVaga(e)) ocupado += e.dur;
+  // arco que passa para outro compasso
+  const arcos = [], larg = (r.x1 - r.x0) / r.S, ts = [], volta = new Map();
+  for (const t of b.ts) { const c = t.map(conv), k = Rede.caixa([c]); volta.set(c, t); if (k.w > 3 && k.h < k.w * .5 && (k.x1 > larg + 1.2 || k.x0 < -1.2)) arcos.push(k); else ts.push(c); }
+  const res = ts.length ? Leitor.ler(ts, { notas, livre: Math.max(0, d.len - ocupado) / P.D }) : { cmds: [], estranhos: [] };
+  let ultimo = null, novos = [];
+  const antes = P.pilha.length;
+  try { P.editar(() => { [ultimo, novos] = aplicar({ q, cmds: res.cmds, notas }, forcar); }); }
+  catch (e) { b.ruim = true; avisar(e.message + " Corrija a tinta com a borracha, ou toque em “Converter mesmo assim”.", 5000); anotar(b, ts, res, "nao coube"); return; }
+  blocos = blocos.filter(x => x !== b);
+  const tr = P.pilha.at(-1); if (P.pilha.length > antes || (tr && tr !== mudou.u)) { mudou.u = tr; tr.tinta = { p: b.p, s: b.s, m: b.m, ts: b.ts, ref: b.ref }; atualizar(tocados(tr)); }
+  anotar(b, ts, res, novos.map(n => n.id));
+  for (const k of arcos) ligarArco(b, k, novos);
+  if (ligaPend && ligaPend.p === b.p && ligaPend.s === b.s && ligaPend.m === b.m && novos.length) { const pr = novos.find(n => n.nota); const de = ligaPend.de; ligaPend = null; if (pr) mudou(() => juntar2(de, pr.id)); }
+  const du = novos.filter(n => escritas.get(n.id)?.duvida).length;
+  if (res.estranhos.length) avisar("Não entendi parte do desenho e deixei de fora. Desfazer traz a tinta de volta.", 4000); else if (du) avisar(du === 1 ? "Fiquei em dúvida na nota laranja. Toque nela para corrigir." : `Fiquei em dúvida em ${du} notas laranja. Toque nelas para corrigir.`, 3500);
+  if (ultimo && P.nota(ultimo)) { entrada = false; selecionar(ultimo); sel = []; marcar(); }
 }
-function alvoNaPauta(x, y) { // mantem a pauta onde a escrita comecou, mesmo com linhas suplementares
-  const a = alvo(x, Math.min(Math.max(y, pautaTinta.topo + pautaTinta.S), pautaTinta.topo + 3 * pautaTinta.S)); return a && a.q.p === pautaTinta.p && a.q.s === pautaTinta.s ? a : alvo(x, y);
+function juntar2(a, b) { const x = P.achar(a), y = P.achar(b); if (!x || !y) return; const e = P.igual(x.n, y.n) && (x.m === y.m ? x.v.evs[x.v.evs.indexOf(x.e) + 1] === y.e || Math.abs(x.t + x.e.dur - y.t) < 1 : y.m === x.m + 1 && y.t < 1 && x.t + x.e.dur >= x.dados.len - 1) ? P.ligaduraValor(a) : P.ligaduraExpressao(a, b); if (e) avisar(e); }
+function ligarArco(b, k, novos) {
+  const lista = m => { const o = []; if (m < 0 || m >= P.total) return o; for (const e of eventos(b.p, m, b.s, vi).evs) if (!e.pausa) o.push(e.els[0].getAttribute("id")); return o; };
+  const aqui = lista(b.m), larg = (b.ref.x1 - b.ref.x0) / b.ref.S;
+  if (k.x1 > larg + 1) { const de = aqui.at(-1), ate = lista(b.m + 1)[0]; if (!de) return; if (ate) mudou(() => juntar2(de, ate)); else ligaPend = { p: b.p, s: b.s, m: b.m + 1, de }; }
+  else { const de = lista(b.m - 1).at(-1); if (de && aqui[0]) mudou(() => juntar2(de, aqui[0])); }
 }
-function aplicar({ q, cmds, notas }) {
-  const xs = new Map(notas.map(n => [n.id, n.x])), base = { p: q.p, s: q.s, vi, m: q.m }; let ult = null;
-  const erro = e => { if (!(e instanceof Error)) throw e; avisar(e.message); };
+function aplicar({ q, cmds, notas }, forcar) {
+  const xs = new Map(notas.map(n => [n.id, n.x])), base = { p: q.p, s: q.s, vi, m: q.m }, novos = []; let ult = null;
   const altura = (c, t) => { const i = P.linhaBaixo(q.p, q.m, q.s, t) + Math.round((4 - c.y) * 2), grau = ((i % 7) + 7) % 7, oit = Math.floor(i / 7); return { grau, oit, alter: c.alter ?? P.alterEmVigor(q.p, q.m, q.s, t, grau, oit) }; };
-  const alvoDe = x => x.id || x.nova?.id;
-  const livre = (evs, t0, t1) => !evs.some(e => !P.ehVaga(e) && e.t < t1 - 1 && e.t + e.dur > t0 + 1);
+  const alvoDe = x => x.id || x.nova?.id, livre = (evs, t0, t1) => !evs.some(e => !P.ehVaga(e) && e.t < t1 - 1 && e.t + e.dur > t0 + 1);
   for (const c of cmds) try {
     if (c.tipo === "nota" || c.tipo === "pausa") {
       const { d, evs } = eventos(q.p, q.m, q.s, vi); let ant = null, junto = null;
-      for (const e of evs) if (!P.ehVaga(e)) { const id = e.els.map(n => n.getAttribute("id")).find(i => xs.has(i)), x = xs.get(id); if (x === undefined) continue; if (!e.pausa && Math.abs(x - c.x) < 0.85) junto = e; else if (x < c.x) ant = e; }
-      if (junto && c.tipo === "nota") {
-        const id = junto.els[0].getAttribute("id");
-        for (const h of c.cabecas) { const n = P.somar(id, altura(h, junto.t)); xs.set(n, c.x); ult = c.id = n; }
-        continue;
-      }
-      const t = ant ? ant.t + ant.dur : 0, g = evs.find(e => e.tup && t >= e.tup.t0 - 1 && t < e.tup.t1 - 1)?.tup;
-      const v = { tipo: c.valor, pontos: c.pontos }, dur = P.real(v) * (g ? g.n / g.a : 1);
-      if (t + dur > d.len + 1) throw new Error("Não cabe neste compasso.");
-      if (!livre(evs, t, t + dur)) throw new Error("Já há notas nesse lugar. Rabisque por cima para apagar.");
-      const r = P.inserir({ ...base, t }, v, c.tipo === "nota" ? c.cabecas.map(h => altura(h, t)) : null);
+      for (const e of evs) if (!P.ehVaga(e)) { const id = e.els.map(n => n.getAttribute("id")).find(i => xs.has(i)), x = xs.get(id); if (x === undefined) continue; if (!e.pausa && Math.abs(x - c.x) < .85 && notas.some(n => n.id === id)) junto = e; else if (x < c.x) ant = e; }
+      if (junto && c.tipo === "nota") { const id = junto.els[0].getAttribute("id"); for (const h of c.cabecas) { const n = P.somar(id, altura(h, junto.t)); xs.set(n, c.x); ult = c.id = n; } continue; }
+      const t = ant ? ant.t + ant.dur : 0, g = evs.find(e => e.tup && t >= e.tup.t0 - 1 && t < e.tup.t1 - 1)?.tup, v = { tipo: c.valor, pontos: c.pontos }, dur = P.real(v) * (g ? g.n / g.a : 1);
+      if (t + dur > d.len + 1) throw Object.assign(new Error("O que você escreveu passa do tamanho do compasso."), { cheio: true });
+      if (!livre(evs, t, t + dur)) throw Object.assign(new Error("Já há notas nesse lugar."), { cheio: true });
+      const vistas = new Set(), alt = c.tipo === "nota" ? c.cabecas.map(h => altura(h, t)).filter(h => { const k = h.oit * 7 + h.grau; return !vistas.has(k) && vistas.add(k); }) : null;
+      const r = P.inserir({ ...base, t }, v, alt);
       for (const id of r.ids) { P.auto.delete(id); P.achar(id).e.els.forEach(n => xs.set(n.getAttribute("id"), c.x)); }
-      ult = c.id = r.ids[0]; armado = v;
-    } else if (c.tipo === "apagar") { P.apagar(c.ids); ult = null; }
+      ult = c.id = r.ids[0]; armado = v; novos.push({ id: c.id, nota: c.tipo === "nota" });
+      escritas.set(c.id, { alts: alternativas(c), ts: c.ts, cl: c.cl, duvida: c.duvida, barra: !!c.grupo, p: c.p });
+    } else if (c.tipo === "somar") { const a = P.achar(c.id); if (a) ult = P.somar(c.id, altura(c, a.t)); }
+    else if (c.tipo === "apagar") { P.apagar(c.ids); ult = null; }
     else if (c.tipo === "selecionar") ult = c.id;
     else if (c.tipo === "acid") { P.acidente([c.id], c.alter); ult = c.id; }
     else if (c.tipo === "valor" || c.tipo === "ponto") {
       const a = P.achar(c.id), v = P.valorDe(c.id); if (!a || !v) continue;
       const n = c.tipo === "valor" ? { tipo: c.valor, pontos: v.pontos } : { tipo: v.tipo, pontos: v.pontos + 1 }, f = a.e.tup ? a.e.tup.n / a.e.tup.a : 1;
-      if (a.t + P.real(n) * f > a.dados.len + 1 || !livre(a.v.evs, a.t + a.e.dur, a.t + P.real(n) * f)) throw new Error("Não cabe neste compasso.");
-      ult = P.duracao(c.id, n).ids[0];
-      const x = xs.get(c.id); P.achar(ult).e.els.forEach(y => xs.set(y.getAttribute("id"), x)); cmds.forEach(y => { if (y.alvo?.id === c.id) y.alvo.id = ult; });
+      if (a.t + P.real(n) * f > a.dados.len + 1 || !livre(a.v.evs, a.t + a.e.dur, a.t + P.real(n) * f)) throw Object.assign(new Error("Não cabe neste compasso."), { cheio: true });
+      ult = P.duracao(c.id, n).ids[0]; const x = xs.get(c.id); P.achar(ult).e.els.forEach(y => xs.set(y.getAttribute("id"), x)); cmds.forEach(y => { if (y.alvo?.id === c.id) y.alvo.id = ult; });
     } else if (c.tipo === "artic") { const id = alvoDe(c.alvo), g = { stopped: "technical", "up-bow": "technical", "down-bow": "technical", fermata: null }; if (id) P.articular([id], c.nome in g ? g[c.nome] : "articulations", c.nome); }
-    else if (c.tipo === "ligadura") {
-      const a = alvoDe(c.de), b = alvoDe(c.ate); if (!a || !b) continue;
-      const x = P.achar(a), y = P.achar(b), viz = x.v.evs[x.v.evs.indexOf(x.e) + 1];
-      const e = x.m === y.m && viz && viz.t === y.t && P.igual(x.n, y.n) ? P.ligaduraValor(a) : P.ligaduraExpressao(a, b); if (e) avisar(e);
+    else if (c.tipo === "ligadura") { const a = alvoDe(c.de), b = alvoDe(c.ate); if (a && b) juntar2(a, b); }
+  } catch (e) { if (e.cheio && !forcar) throw e; if (!e.cheio) console.warn(e); }
+  return [ult, novos];
+}
+const CL_VALOR = { quarter: "quarter", half: "half", eighth: "eighth", "16th": "16th", "32nd": "32nd", "64th": "64th", aberta: "whole", pausa4: "r:quarter", pausa8: "r:eighth", pausa16: "r:16th", pausa32: "r:32nd" };
+function alternativas(c) {
+  const pref = c.tipo === "pausa" ? "r:" : "", l = [pref + c.valor, ...c.alts.map(a => pref + a)];
+  if (c.p) [...c.p].map((p, i) => [p, CL_VALOR[Rede.CLASSES[i]]]).filter(x => x[1] && x[0] > .02).sort((a, b) => b[0] - a[0]).slice(0, 4).forEach(x => l.push(x[1]));
+  return [...new Set(l)].slice(0, 5);
+}
+
+// ---------- correcao rapida ----------
+const ICONE_VALOR = { whole: "k1_6", half: "k1_5", quarter: "k1_4", eighth: "k1_3", "16th": "k1_2", "32nd": "k1_1", "64th": "k2_4", breve: "k2_8" }, NOME_VALOR = { whole: "semibreve", half: "mínima", quarter: "semínima", eighth: "colcheia", "16th": "semicolcheia", "32nd": "fusa", "64th": "semifusa" };
+const GLIFO_PAUSA = { whole: "𝄻", half: "𝄼", quarter: "𝄽", eighth: "𝄾", "16th": "𝄿", "32nd": "𝅀", "64th": "𝅁" };
+function fecharOpcoes() { $("#opcoes")?.remove(); }
+function abrirOpcoes(id) {
+  fecharOpcoes(); const e = escritas.get(id), a = P.achar(id); if (!a || P.auto.has(id)) return;
+  const l = linhaDe(a.m), n = geo(l).notas.get(id); if (!n) return; const d = document.createElement("div"); d.id = "opcoes";
+  const agora = (a.e.pausa ? "r:" : "") + (P.valorDe(id)?.tipo || "whole"), lista = [...new Set([agora, ...(e?.alts || []).slice(0, 3), ...["half", "quarter", "eighth", "16th"].map(x => (a.e.pausa ? "r:" : "") + x)])].slice(0, 7);
+  d.innerHTML = lista.map(v => { const r = v.startsWith("r:"), t = v.replace("r:", ""), nome = (r ? "Pausa de " : "") + NOME_VALOR[t]; return `<button data-v="${v}" class="${v === agora ? "on" : ""}" title="${nome}" aria-label="${nome}">${r ? `<small>pausa</small>${ICONES[{ quarter: "k1_0" }[t]] && t === "quarter" ? "𝄽" : GLIFO_PAUSA[t]}` : ICONES[ICONE_VALOR[t]] || t}</button>`; }).join("") +
+    (a.e.pausa ? "" : `<button data-v="+" aria-label="Subir">↑</button><button data-v="-" aria-label="Descer">↓</button>`) + `<button data-v="x" aria-label="Apagar">${ICONES.apagar}</button>`;
+  folha.append(d); const x = l.div.offsetLeft + n.x - d.offsetWidth / 2, S = 18 * cfg.escala / 100;
+  Object.assign(d.style, { left: Math.max(4, Math.min(folha.clientWidth - d.offsetWidth - 4, x)) + "px", top: l.div.offsetTop + Math.max(n.y1, n.hasteY || 0) + S * 1.3 + "px" });
+  d.onclick = ev => {
+    const v = ev.target.closest("button")?.dataset.v; if (!v) return;
+    if (v === "+" || v === "-") { mudou(() => P.mover([id], v === "+" ? 1 : -1)); bip(P.altura(P.nota(id)), a.p, a.m); certa(id); abrirOpcoes(id); return; }
+    if (v === "x") { fecharOpcoes(); sel = [id]; apagarSel(); return; }
+    aprender(id, v); if (v === agora) { certa(id); fecharOpcoes(); return; }
+    const r = v.startsWith("r:"), val = { tipo: v.replace("r:", ""), pontos: P.valorDe(id)?.pontos || 0 }, x = P.achar(id);
+    const novo = mudou(() => r === x.e.pausa ? P.duracao(id, val) : P.inserir({ p: x.p, s: x.s, vi: P.indiceVoz(x.p, x.m, x.k), m: x.m, t: x.t }, val, r ? null : [{ ...meioDaPauta(x), alter: 0 }]));
+    if (novo) { const nid = novo.ids[0]; P.auto.delete(nid); escritas.set(nid, { ...(e || {}), duvida: false }); selecionar(nid); abrirOpcoes(nid); }
+  };
+}
+const meioDaPauta = x => { const i = P.linhaBaixo(x.p, x.m, x.s, x.t) + 4; return { grau: i % 7, oit: Math.floor(i / 7) }; };
+function certa(id) { const e = escritas.get(id); if (e) e.duvida = false; marcar(); }
+/** Guarda o desenho com o nome certo; o reconhecedor passa a preferir isso em desenhos parecidos. */
+function aprender(id, v) {
+  const e = escritas.get(id); if (!e?.ts || e.barra) return; const c = Object.keys(CL_VALOR).find(k => CL_VALOR[k] === v); if (!c) return;
+  // quem troca uma nota lida com certeza pode so ter mudado de ideia: nesse caso, aprende na segunda vez igual
+  const k = e.cl + ">" + c, certo = e.cl !== c && !e.duvida && !(e.p && e.p[Rede.CLASSES.indexOf(c)] > .01);
+  cfg.quase ||= {}; if (certo && !cfg.quase[k]) { cfg.quase[k] = 1; salvarCfg(); return; }
+  guardarExemplo(c, e.ts); diario.push({ correcao: c, era: e.cl, ts: enxuto(e.ts) }); salvarDiario();
+}
+const enxuto = ts => ts.map(t => t.filter((p, i) => i % 2 === 0 || i === t.length - 1).map(p => [+p.x.toFixed(2), +p.y.toFixed(2)]));
+function guardarExemplo(c, ts) {
+  cfg.meus.push({ c, ts: ts.map(t => t.map(p => ({ x: +p.x.toFixed(2), y: +p.y.toFixed(2) }))) });
+  const iguais = cfg.meus.filter(x => x.c === c); if (iguais.length > 12) cfg.meus.splice(cfg.meus.indexOf(iguais[0]), 1);
+  salvarCfg(); Rede.ensinar(cfg.meus);
+}
+let diario = []; try { diario = JSON.parse(localStorage.getItem("partitura-diario") || "[]"); } catch { /* vazio */ }
+function salvarDiario() { while (diario.length > 250) diario.shift(); try { localStorage.setItem("partitura-diario", JSON.stringify(diario)); } catch { diario = diario.slice(-60); } }
+function anotar(b, ts, r, fim) { diario.push({ ts: enxuto(ts), lido: r.cmds.map(c => [c.tipo, c.valor || c.nome || c.alter, c.pontos, c.cabecas?.map(h => +h.y.toFixed(1))]), estranhos: r.estranhos.length, ok: Array.isArray(fim) }); salvarDiario(); }
+
+// ---------- borracha e laco ----------
+function alvosBorracha() {
+  const o = folha.getBoundingClientRect(), v = area.getBoundingClientRect(), r = [];
+  for (const l of linhas) if (l.feita) { const k = l.div.getBoundingClientRect(); if (k.bottom < v.top || k.top > v.bottom) continue;
+    const cx = (g, f) => { const c = g.getBoundingClientRect(); if (c.width || c.height) r.push({ g, x0: c.left - o.left, x1: c.right - o.left, y0: c.top - o.top, y1: c.bottom - o.top, l, ...f }); };
+    l.div.querySelectorAll("g.note").forEach(g => { g.querySelectorAll("g.notehead").forEach(c => cx(c, { t: "nota", id: g.id })); g.querySelectorAll("g.accid").forEach(c => cx(c, { t: "acid", id: g.id })); });
+    l.div.querySelectorAll("g.rest").forEach(g => { if (!P.auto.has(g.id)) cx(g, { t: "nota", id: g.id }); });
+    l.div.querySelectorAll("g.artic,g.dots").forEach(g => { const n = g.closest("g.note") || g.closest("g.chord")?.querySelector("g.note") || g.closest("g.rest"); if (n) cx(g, { t: g.classList.contains("dots") ? "pontos" : "artic", id: n.id }); });
+    l.div.querySelectorAll("g.fermata").forEach(g => cx(g, { t: "fermata" })); l.div.querySelectorAll("g.dynam").forEach(g => cx(g, { t: "dynamics" })); l.div.querySelectorAll("g.hairpin").forEach(g => cx(g, { t: "wedge" })); l.div.querySelectorAll("g.dir,g.tempo").forEach(g => cx(g, { t: "words" }));
+    l.div.querySelectorAll("g.slur,g.tie").forEach(g => { const p = g.querySelector("path"); if (!p) return; const n = p.getTotalLength(), m = p.getScreenCTM(), pts = Array.from({ length: 40 }, (_, i) => { const q = p.getPointAtLength(n * i / 39).matrixTransform(m); return { x: q.x - o.left, y: q.y - o.top }; }); cx(g, { t: g.classList.contains("tie") ? "tie" : "slur", pts }); });
+  }
+  return r;
+}
+function apagarEm(p) {
+  riscados.p = p; const R = riscados.r;
+  for (const b of blocos) { const n = b.ts.length; b.ts = b.ts.filter(t => !t.some((q, i) => { const a = t[i - 1] || q, L = Math.hypot(q.x - a.x, q.y - a.y), u = L ? Math.max(0, Math.min(1, ((p.x - a.x) * (q.x - a.x) + (p.y - a.y) * (q.y - a.y)) / L / L)) : 0; return Math.hypot(a.x + (q.x - a.x) * u - p.x, a.y + (q.y - a.y) * u - p.y) < R; })); if (b.ts.length !== n) { b.ruim = false; riscados.tinta = true; } }
+  for (const a of riscados.alvos) if (!riscados.sai.has(a) && (a.pts ? a.pts.some(q => Math.hypot(q.x - p.x, q.y - p.y) < R) : Math.hypot(Math.max(0, a.x0 - p.x, p.x - a.x1), Math.max(0, a.y0 - p.y, p.y - a.y1)) < R * .55)) { riscados.sai.add(a); a.g.classList.add("saindo"); }
+  pintar();
+}
+function fimBorracha(r) {
+  blocos = blocos.filter(b => b.ts.length); if (!blocos.includes(ativo)) ativo = null;
+  const l = [...r.sai], notas = l.filter(a => a.t === "nota").map(a => a.id), outros = l.filter(a => a.t !== "nota" && !(a.id && notas.includes(a.id))); if (!l.length) { pintar(); botaoPronto(); return; }
+  sel = [];
+  // se a nota inteira foi apagada, os sinais dela vao junto; senao, sai so o sinal
+  mudou(() => P.editar(() => {
+    for (const a of outros) {
+      if (a.t === "acid") P.mudarAltura([a.id], x => ({ ...x, alter: P.daArmadura(P.estado(P.achar(a.id).p, P.achar(a.id).m).fifths, x.grau) }));
+      else if (a.t === "artic") P.limparArtic([a.id]);
+      else if (a.t === "pontos") { const v = P.valorDe(a.id); if (v?.pontos) P.duracao(a.id, { tipo: v.tipo, pontos: 0 }); }
+      else if (notas.length && ["slur", "tie"].includes(a.t)) continue;
+      else apagarSinal(a);
     }
-  } catch (e) { erro(e); }
-  return ult;
+    if (notas.length) P.apagar(notas.filter(id => P.nota(id)));
+  }));
+  folha.querySelectorAll(".saindo").forEach(g => g.classList.remove("saindo")); pintar(); botaoPronto();
+}
+function apagarSinal(a) { // acha no MusicXML o sinal desenhado mais perto
+  const g = geo(a.l), ox = a.l.div.offsetLeft, oy = a.l.div.offsetTop, S = 18 * cfg.escala / 100, x = a.pts ? Math.min(a.pts[0].x, a.pts.at(-1).x, a.x0 + S) : a.t === "wedge" ? a.x0 : (a.x0 + a.x1) / 2, y = (a.y0 + a.y1) / 2; let m = null;
+  const ver = (px, py, f) => { const d = Math.abs(px - x) + Math.abs(py - y) * .35; if (!m || d < m.d) m = { d, f }; };
+  for (const q of g.pautas) {
+    const d = P.ler(q.p, q.m);
+    if (["slur", "tie", "fermata"].includes(a.t)) { for (const v of d.vozes.values()) for (const e of v.evs) for (const n of e.els) {
+      const z = g.notas.get(n.getAttribute("id")); if (!z || +texto(n, "staff", 1) !== q.s) continue; const id = n.getAttribute("id");
+      if (a.t === "tie") { if (filhos(n, "tie").some(t => t.getAttribute("type") === "start")) ver(ox + z.x1, oy + z.y, () => P.ligaduraValor(id)); }
+      else if (a.t === "fermata") { if (n.getElementsByTagName("fermata").length) ver(ox + z.x, oy + z.y, () => P.articular([id], null, "fermata")); }
+      else for (const s of n.getElementsByTagName("slur")) if (s.getAttribute("type") === "start") ver(ox + z.x, oy + z.y, () => { P.tirarSlur(q.p, { x: s, m: q.m }); P.tirarOrfas(q.p); });
+    } }
+    else for (const o of d.outros) if (o.el.localName === "direction" && +texto(o.el, "staff", 1) === q.s) {
+      const e = o.el.getElementsByTagName(a.t)[0] || (a.t === "words" && o.el.getElementsByTagName("metronome")[0]); if (!e || (a.t === "wedge" && e.getAttribute("type") === "stop")) continue;
+      ver(ox + xDe({ p: q.p, s: q.s, m: q.m, t: o.t, vi: 0 }, g, q), oy + q.topo + 2 * q.S, () => {
+        P.tocar(q.p, q.m); o.el.remove(); if (a.t !== "wedge") return;
+        const k = e.getAttribute("number") || "1"; for (let i = q.m; i < P.total; i++) { const f = [...P.comp[q.p][i].getElementsByTagName("wedge")].find(w => (w.getAttribute("number") || "1") === k && w.getAttribute("type") === "stop" && (i > q.m || o.t <= 0 || true)); if (f) { P.tocar(q.p, i); f.closest("direction").remove(); break; } }
+      });
+    }
+  }
+  if (m && m.d < S * 9) m.f();
+}
+function fimLaco(l) {
+  const dentro = (x, y) => { let d = false; for (let i = 0, j = l.length - 1; i < l.length; j = i++) if ((l[i].y > y) !== (l[j].y > y) && x < (l[j].x - l[i].x) * (y - l[i].y) / (l[j].y - l[i].y) + l[i].x) d = !d; return d; };
+  sel = []; for (const z of linhas) if (z.feita) for (const [id, n] of geo(z).notas) if (!P.auto.has(id) && dentro(z.div.offsetLeft + n.x, z.div.offsetTop + n.y)) sel.push(id);
+  if (l.length < 6) { const id = notaEm(l[0].x, l[0].y, 1, .8); if (id) sel = [id]; } if (sel.length) { entrada = false; const p = posDaNota(sel[0]); if (p) cursor = p; } marcar(); pintar();
+  if (sel.length > 1) avisar(`${sel.length} notas escolhidas. Use o keypad, as setas ou Apagar.`);
 }
 
 // ---------- som ----------
@@ -521,13 +693,12 @@ async function janelaInicio() {
   janela(`<h2>Partituras</h2><div class="op"><button class="forte" data-x="nova">Nova partitura</button><button data-x="abrir">Abrir arquivo do MuseScore</button></div>
     <p>No iPad, escolha o arquivo <b>.musicxml</b> na pasta “Partitura iPad” do Google Drive.</p>
     <h3>Neste aparelho</h3><div class="lista">${l.map(r => `<div><button class="nome" data-x="ir|${r.id}">${esc(r.titulo)} <small>${new Date(r.quando).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" })}</small></button><button data-x="apagar|${r.id}" aria-label="Apagar ${esc(r.titulo)}">Apagar</button></div>`).join("") || "<p>Nenhuma ainda.</p>"}</div>
-    <h3>Ajustes</h3><label>Tempo de espera antes de entender o desenho <select id="esp">${[[450, "Curto"], [750, "Normal"], [1200, "Longo"], [1800, "Bem longo"]].map(([v, n]) => `<option value="${v}" ${v === cfg.espera ? "selected" : ""}>${n}</option>`).join("")}</select></label>
-    <div class="op"><button data-x="ensinar">Ensinar minha letra</button><button data-x="ajuda">Como escrever</button></div>${P ? '<div class="fim"><button data-x="fechar">Voltar</button></div>' : ""}`, {
+    <h3>Escrita à mão</h3><div class="op"><button data-x="ensinar">Ensinar minha letra</button><button data-x="ajuda">Como escrever</button><button data-x="diario">Enviar amostras da minha escrita</button></div>${P ? '<div class="fim"><button data-x="fechar">Voltar</button></div>' : ""}`, {
     nova: janelaNova, abrir: () => $("#arquivo").click(), ensinar: janelaEnsinar, ajuda: janelaAjuda,
+    diario: async () => { if (!diario.length) return avisar("Escreva alguma coisa primeiro."); const r = await Arquivos.enviar("minha-escrita.json", JSON.stringify({ exemplos: cfg.meus, diario })); if (r !== "cancelado") avisar("Amostras salvas. Elas servem para eu treinar o reconhecimento com a sua letra.", 4500); },
     ir: async id => { await guardarJa(); const r = await Arquivos.pegar(id); if (tentar(() => { abrir(r.xml, r); return 1; })) dlg.close(); },
     apagar: async (id, b) => { if (b.dataset.certo) { await Arquivos.apagar(id); if (reg?.id === id) reg.apagada = true; janelaInicio(); } else { b.dataset.certo = 1; b.textContent = "Apagar mesmo?"; } }
   });
-  $("#esp").onchange = e => { cfg.espera = +e.target.value; salvarCfg(); };
 }
 function janelaNova() {
   let lista = MODELOS["Uma pauta (violino)"];
@@ -583,20 +754,21 @@ function janelaInserir() {
   });
 }
 function janelaAjuda() {
-  janela(`<h2>Como escrever</h2><h3>Com o Pencil</h3><ul><li><b>Notas:</b> desenhe a cabeça e a haste. A cabeça preta pode ser um risquinho inclinado ou um rabisco pequeno.</li><li><b>Colcheias:</b> bandeirola em cada nota, ou uma barra ligando as hastes.</li><li><b>Acidentes:</b> à esquerda da cabeça, antes ou depois dela.</li><li><b>Pausas:</b> no meio da pauta. Escreva da esquerda para a direita.</li><li><b>Ponto:</b> à direita aumenta o valor; acima ou abaixo é staccato.</li><li><b>Arco entre duas notas:</b> ligadura. Se for a mesma nota, vira ligadura de valor.</li><li><b>Apagar:</b> rabisque em zigue-zague por cima da nota.</li><li><b>Toque na nota:</b> seleciona. O dedo rola a página.</li></ul>
+  janela(`<h2>Como escrever</h2><h3>Com o Pencil</h3><ul><li><b>Escreva o compasso inteiro.</b> A tinta só vira nota quando você escreve em outro compasso, toca fora com o dedo ou toca em <b>Pronto</b>.</li><li><b>Compasso laranja:</b> os tempos passaram do tamanho. Apague ou corrija a tinta e toque em Pronto de novo.</li><li><b>Nota laranja:</b> fiquei em dúvida. Toque nela e escolha a certa; o app aprende a sua letra.</li><li><b>Desfazer</b> devolve a tinta, para você corrigir.</li><li><b>Pontos, acidentes, arcos e articulações</b> podem ser escritos junto ou depois.</li></ul>
+    <h3>Ferramentas</h3><ul><li><b>Borracha:</b> passe sobre a tinta, notas, acidentes, pontos, ligaduras ou dinâmicas.</li><li><b>Laço:</b> circule várias notas para apagar, mudar a altura ou articular juntas.</li><li>O dedo sempre rola a página.</li></ul>
     <h3>Com o teclado</h3><ul><li><b>N</b> começa, <b>A–G</b> escreve, <b>1–9</b>, <b>0</b> e <b>.</b> funcionam como o keypad do Sibelius.</li><li><b>Shift + letra</b> soma ao acorde; <b>R</b> repete; <b>↑ ↓</b> mudam a altura e <b>Ctrl + ↑ ↓</b> a oitava.</li><li><b>S</b> ligadura, <b>H</b> crescendo, <b>Shift + H</b> diminuendo, <b>Ctrl + 3</b> tercina, <b>Ctrl + E</b> dinâmicas e o resto.</li></ul><div class="fim"><button data-x="volta">Voltar</button></div>`, { volta: janelaInicio });
 }
 function janelaEnsinar() {
-  const nomes = { bemol: "Bemol", bequadro: "Bequadro", sustenido: "Sustenido", pausa4: "Pausa de semínima", pausa8: "Pausa de colcheia", pausa16: "Pausa de semicolcheia", acento: "Acento", marcato: "Marcato", fermata: "Fermata", arcoCima: "Arco para cima", arcoBaixo: "Arco para baixo" };
-  janela(`<h2>Ensinar minha letra</h2><p>Escolha o sinal, desenhe do seu jeito e guarde. Três ou quatro exemplos de cada já ajudam.</p><select id="es">${Object.entries(nomes).map(([k, n]) => `<option value="${k}">${n}</option>`).join("")}</select><p id="eq"></p><canvas id="quadro"></canvas>
+  const nomes = { quarter: "Semínima", half: "Mínima", eighth: "Colcheia (sozinha)", "16th": "Semicolcheia (sozinha)", aberta: "Semibreve", pausa4: "Pausa de semínima", pausa8: "Pausa de colcheia", pausa16: "Pausa de semicolcheia", pausaBloco: "Pausa de mínima ou semibreve", sustenido: "Sustenido", bemol: "Bemol", bequadro: "Bequadro", dobrado: "Dobrado sustenido", acento: "Acento", marcato: "Marcato", fermata: "Fermata", arcoCima: "Arco para cima", arcoBaixo: "Arco para baixo" };
+  janela(`<h2>Ensinar minha letra</h2><p>Escolha o sinal, desenhe na pauta do seu jeito e guarde. Três ou quatro exemplos de cada já ajudam.</p><select id="es">${Object.entries(nomes).map(([k, n]) => `<option value="${k}">${n}</option>`).join("")}</select><p id="eq"></p><canvas id="quadro"></canvas>
     <div class="fim"><button data-x="esquecer">Esquecer este sinal</button><button data-x="limpar">Limpar</button><button data-x="volta">Voltar</button><button class="forte" data-x="guardar">Guardar exemplo</button></div>`, {
-    volta: janelaInicio, limpar: () => { ts = []; pinta(); }, esquecer: () => { delete cfg.meus[$("#es").value]; fim(); },
-    guardar: () => { if (!ts.length) return; (cfg.meus[$("#es").value] ||= []).push(ts.map(t => t.map(p => ({ x: Math.round(p.x), y: Math.round(p.y) })))); fim(); }
+    volta: janelaInicio, limpar: () => { ts = []; pinta(); }, esquecer: () => { cfg.meus = cfg.meus.filter(x => x.c !== $("#es").value); salvarCfg(); Rede.ensinar(cfg.meus); fim(); },
+    guardar: () => { if (!ts.length) return; guardarExemplo($("#es").value, ts.map(t => t.map(p => ({ x: p.x / 18, y: (p.y - 74) / 18 })))); fim(); }
   });
   const q = $("#quadro"), c = q.getContext("2d"); let ts = [], t = null; q.width = q.clientWidth * 2; q.height = q.clientHeight * 2; c.scale(2, 2);
-  const pinta = () => { c.clearRect(0, 0, 3000, 3000); c.lineWidth = 2.5; c.lineCap = "round"; c.strokeStyle = "#1b3f8f"; for (const x of ts) { c.beginPath(); x.forEach((p, i) => i ? c.lineTo(p.x, p.y) : c.moveTo(p.x, p.y)); c.stroke(); } };
-  const conta = () => $("#eq").textContent = `Exemplos guardados: ${(cfg.meus[$("#es").value] || []).length}`, fim = () => { ts = []; pinta(); conta(); salvarCfg(); Tinta.carregar(cfg.meus); };
-  $("#es").onchange = () => { ts = []; pinta(); conta(); }; conta();
+  const pinta = () => { c.clearRect(0, 0, 3000, 3000); c.lineCap = "round"; c.lineWidth = 1; c.strokeStyle = "#9aa3b2"; for (let i = 0; i < 5; i++) { c.beginPath(); c.moveTo(0, 74 + i * 18); c.lineTo(3000, 74 + i * 18); c.stroke(); } c.lineWidth = 2.5; c.strokeStyle = "#1b3f8f"; for (const x of ts) { c.beginPath(); x.forEach((p, i) => i ? c.lineTo(p.x, p.y) : c.moveTo(p.x, p.y)); c.stroke(); } };
+  const conta = () => $("#eq").textContent = `Exemplos guardados: ${cfg.meus.filter(x => x.c === $("#es").value).length}`, fim = () => { ts = []; pinta(); conta(); };
+  $("#es").onchange = fim; fim();
   const pt = e => { const r = q.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
   q.onpointerdown = e => { t = [pt(e)]; ts.push(t); q.setPointerCapture(e.pointerId); }; q.onpointermove = e => { if (t) { t.push(pt(e)); pinta(); } }; q.onpointerup = q.onpointercancel = () => t = null;
 }
@@ -604,7 +776,7 @@ function janelaEnsinar() {
 // ---------- abrir, guardar, enviar ----------
 function abrir(xml, r) {
   const nova = new Partitura(xml); pararToque();
-  P = nova; reg = r || { id: String(Date.now()) }; visiveis = P.partes.map((_, i) => i); sel = []; entrada = false; vi = 0; cursor = { p: 0, s: 1, vi: 0, m: 0, t: 0 }; tracos = []; mudou.u = undefined; area.scrollTop = 0;
+  P = nova; reg = r || { id: String(Date.now()) }; visiveis = P.partes.map((_, i) => i); sel = []; entrada = false; vi = 0; cursor = { p: 0, s: 1, vi: 0, m: 0, t: 0 }; blocos = []; ativo = null; mudou.u = undefined; area.scrollTop = 0; escritas.clear(); ligaPend = null; fecharOpcoes();
   localStorage.setItem("partitura-ultima", reg.id); montar(); ajustarTela();
 }
 let relGuardar = 0;
@@ -615,7 +787,7 @@ async function guardarJa() {
   try { await Arquivos.guardar({ ...reg }); } catch (e) { console.error(e); avisar("Não consegui guardar no aparelho. Envie ao PC para não perder.", 6000); }
 }
 async function enviar() {
-  entender(); await guardarJa();
+  entender(false); if (blocos.length) return avisar("Há um compasso laranja para corrigir antes de enviar.", 4000); await guardarJa();
   const nome = (reg.arquivo || P.titulo).replace(/ \(iPad\)$/, "").replace(/[\\/:*?"<>|]/g, "-") + " (iPad).musicxml", r = await Arquivos.enviar(nome, P.exportar());
   if (r === "baixado") avisar("Arquivo baixado: " + nome); else if (r === "enviado") avisar("Pronto. Se salvou na pasta “Partitura iPad” do Drive, o PC converte sozinho.", 4500);
 }
@@ -626,16 +798,19 @@ $("#arquivo").onchange = async e => {
 const zoom = d => { cfg.escala = Math.min(150, Math.max(35, cfg.escala + d)); salvarCfg(); montar(); };
 const ACOES = { inicio: janelaInicio, desfazer: () => desfazer(), refazer: () => refazer(), tocar, menos: () => zoom(-10), mais: () => zoom(10), pautas: janelaPautas, inserir: janelaInserir, enviar,
   mouse: () => { cfg.dedo = !cfg.dedo; salvarCfg(); marcar(); avisar(cfg.dedo ? "O dedo e o mouse agora escrevem." : "O dedo volta a rolar a página."); }, keypad: () => { cfg.keypad = !cfg.keypad; salvarCfg(); marcar(); } };
-$("#barra").addEventListener("click", e => { const b = e.target.closest("button"); if (!b) return; b.blur(); if (b.dataset.voz) { if (P) mudarVoz(+b.dataset.voz); } else if (P || b.dataset.a === "inicio") ACOES[b.dataset.a](); });
+$("#barra").addEventListener("click", e => { const b = e.target.closest("button"); if (!b) return; b.blur(); fecharOpcoes(); if (b.dataset.f) { ferr = b.dataset.f; if (P) { if (ferr === "laco") entender(false); marcar(); } return; } if (P && !["desfazer", "refazer", "keypad", "mouse"].includes(b.dataset.a)) entender(false); if (b.dataset.voz) { if (P) mudarVoz(+b.dataset.voz); } else if (P || b.dataset.a === "inicio") ACOES[b.dataset.a](); });
 let larguraAntes = 0;
 addEventListener("resize", () => { clearTimeout(ajustarTela.t); ajustarTela.t = setTimeout(() => { ajustarTela(); if (P && area.clientWidth !== larguraAntes) { larguraAntes = area.clientWidth; montar(); } }, 200); });
 document.addEventListener("visibilitychange", () => { if (document.hidden) guardarJa(); });
 dlg.addEventListener("cancel", e => { if (!P) e.preventDefault(); });
 
-verovio.module.onRuntimeInitialized = async () => {
-  vrv = new verovio.toolkit(); Tinta.carregar(cfg.meus); larguraAntes = area.clientWidth; ajustarTela();
+/* O motor pode ficar pronto antes de chegarmos aqui (e ai o aviso dele se perde) ou depois: tenta ate dar. */
+async function comecar() {
+  if (vrv) return; try { vrv = new verovio.toolkit(); } catch { vrv = null; setTimeout(comecar, 60); return; }
+  Rede.ensinar(cfg.meus); larguraAntes = area.clientWidth; ajustarTela();
   navigator.storage?.persist?.();
   const u = localStorage.getItem("partitura-ultima"), r = u && await Arquivos.pegar(u).catch(() => null);
   if (r) tentar(() => abrir(r.xml, r)); if (!P) janelaInicio();
-};
+}
+comecar();
 if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js");
