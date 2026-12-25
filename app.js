@@ -371,6 +371,7 @@ function pintar() {
   for (const b of blocos) for (const t of b.ts) risca(t, b.ruim ? "#c65f00" : "#1b3f8f");
   if (atual) risca(atual, "#1b3f8f");
   if (lacoPts) { ctx.strokeStyle = "#1667d9"; ctx.lineWidth = 1.5; ctx.setLineDash([6, 5]); ctx.beginPath(); lacoPts.forEach((p, i) => i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)); ctx.stroke(); ctx.setLineDash([]); }
+  if (arrasto?.fio) { const s = arrasto.sinal, y = (s.y0 + s.y1) / 2, x = arrasto.parte === "fim" ? s.x0 : s.x1; ctx.strokeStyle = "#1667d9"; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(arrasto.fio.x, y); ctx.stroke(); }
   if (riscados?.p) { ctx.strokeStyle = "#8a4b4b"; ctx.lineWidth = 1.5; ctx.fillStyle = "#ffffffaa"; ctx.beginPath(); ctx.arc(riscados.p.x, riscados.p.y, riscados.r, 0, 7); ctx.fill(); ctx.stroke(); }
 }
 const pautaDe = (p, s, m) => { const l = linhaDe(m), q = l && geo(l).pautas.find(x => x.m === m && x.p === p && x.s === s); return q && { l, q }; };
@@ -411,9 +412,33 @@ area.addEventListener("pointerdown", e => {
   if (ferr === "borracha") { riscados = { alvos: alvosBorracha(), sai: new Set(), p, ini: p, r: Math.max(8 / z, Math.min(.6 * 18 * cfg.escala / 100, 16 / z)) }; apagarEm(p); return; }
   const n = sel.length && !tintaAberta() && notaEm(p.x, p.y, .9, .7); if (n && sel.includes(n)) { arrasto = { y: p.y, S: alvo(p.x, p.y).q.S, d: 0, id: n }; return; } // arrastar o que esta escolhido
   if (ferr === "laco") { lacoPts = [p]; selB = null; pintar(); return; }
-  const antes = blocos.length && ativo; escolherBloco(p); atual = [p]; atual.saiu = !!antes && antes !== ativo; if (selB) { selB = null; comandos(); } pintar();
+  const pega = pegavel(p), antes = blocos.length && ativo; escolherBloco(p); atual = [p]; if (pega) { atual.pega = pega; const t = atual; setTimeout(() => { if (atual === t && t.pega) comecarArrasto(); }, 300); } atual.saiu = !!antes && antes !== ativo; if (selB) { selB = null; comandos(); } pintar();
 });
+/** O que esta sob a ponta e pode ser arrastado: nota, dinamica, texto ou crescendo. Nada, se ha tinta aberta neste compasso. */
+function pegavel(p) {
+  if (ferr !== "lapis" || carimbo || colando) return null; const a = alvo(p.x, p.y); if (!a || blocos.some(b => b.ts.length && b.p === a.q.p && b.s === a.q.s && b.m === a.q.m)) return null;
+  const S = a.q.S, id = notaEm(p.x, p.y, Math.max(.6, 9 / z / S), Math.max(.48, 6 / z / S)); if (id && !P.achar(id)?.e.pausa) return { id, ini: p, S };
+  const s = alvosBorracha(["dynamics", "words", "wedge"]).filter(o => p.x > o.x0 - .4 * S && p.x < o.x1 + .4 * S && p.y > o.y0 - .5 * S && p.y < o.y1 + .5 * S)[0];
+  return s ? { sinal: s, ini: p, S, parte: s.t === "wedge" && s.x1 - s.x0 > 3 * S ? p.x < s.x0 + 1.1 * S ? "ini" : p.x > s.x1 - 1.1 * S ? "fim" : "" : "" } : null;
+}
+function comecarArrasto() {
+  const g = atual.pega, p = atual.at(-1); atual = null; if (ativo && !ativo.ts.length) { blocos = blocos.filter(b => b !== ativo); ativo = null; }
+  if (g.id) { if (!sel.includes(g.id)) selecionar(g.id); arrasto = { y: g.ini.y, S: g.S, d: 0, id: g.id }; } else { g.sinal.g.classList.add("sel"); arrasto = g; }
+  arrastar(p); pintar(); botaoPronto();
+}
+/** Solta uma dinamica, um texto ou um crescendo noutro tempo, acima ou abaixo da pauta. */
+function soltarSinal({ sinal: a, dx, dy, parte }) {
+  const q0 = acharSinal(a); if (!q0) return; const { o, q, e } = q0, b = { p: q.p, s: q.s, m: q.m, ref: refDe(a.l, q) }, S = q.S, g = geo(a.l), ox = a.l.div.offsetLeft, X = x => (x - b.ref.x0) / S, meio = (a.y0 + a.y1) / 2 + (parte ? 0 : dy), acima = meio < a.l.div.offsetTop + q.topo + 2 * S;
+  const perto = x => { let m = null; for (const w of g.pautas) if (w.p === q.p && w.s === q.s) for (const v of P.ler(w.p, w.m).vozes.values()) if (v.s === q.s) for (const f of v.evs) { const n = g.notas.get(f.els[0].getAttribute("id")); if (!n || P.ehVaga(f)) continue; const d = Math.abs(ox + n.x - x); if (d < 2.5 * S && (!m || d < m.d)) m = { d, m: w.m, t: f.t }; } return m || tempoEm(b, X(x)); };
+  mudou(() => P.editar(() => {
+    if (a.t === "wedge") { const de = parte === "fim" ? { m: q.m, t: o.t } : perto(a.x0 + dx + .6 * S), ate = parte === "ini" ? q0.fim : tempoEm(b, X(a.x1 + dx), de); q0.f(); P.grampoEm(q.p, q.s, de, ate && (ate.m > de.m || ate.t > de.t) ? ate : tempoEm(b, X(a.x1), de), e.getAttribute("type"), acima); return; }
+    const para = perto((a.x0 + a.x1) / 2 + dx), el = o.el; P.tocar(q.p, q.m); P.tocar(q.p, para.m); let d = P.ler(q.p, q.m); d.outros = d.outros.filter(x => x.el !== el); P.gravar(q.p, q.m, d); d = P.ler(q.p, para.m);
+    if (a.t === "dynamics") d.outros = d.outros.filter(x => !(Math.abs(x.t - para.t) < 1 && x.el.localName === "direction" && +texto(x.el, "staff", 1) === q.s && x.el.getElementsByTagName("dynamics").length));
+    el.setAttribute("placement", acima ? "above" : "below"); for (const x of el.querySelectorAll("*")) for (const n of ["default-x", "default-y", "relative-x", "relative-y"]) x.removeAttribute(n); d.outros.push({ el, t: para.t }); P.gravar(q.p, para.m, d);
+  }));
+}
 function arrastar(p) {
+  if (arrasto.sinal) { const a = arrasto, m = a.sinal.g.getScreenCTM(); a.dx = p.x - a.ini.x; a.dy = p.y - a.ini.y; a.esc ||= z / m.a; if (!a.parte) a.sinal.g.setAttribute("transform", `translate(${a.dx * a.esc} ${a.dy * a.esc})`); else { a.fio = p; pintar(); } return; }
   const d = Math.round((arrasto.y - p.y) / (arrasto.S / 2)); if (d === arrasto.d) return; arrasto.d = d;
   for (const id of sel) { const g = folha.querySelector("#" + CSS.escape(id)), m = g?.getScreenCTM(); if (m) g.setAttribute("transform", `translate(0 ${-d * arrasto.S / 2 * z / m.d})`); }
 }
@@ -433,7 +458,7 @@ area.addEventListener("pointermove", e => {
   if (e.pointerId !== idCaneta) return dedoMove(e);
   if (e.pointerType === "pen") ultCaneta = performance.now(); if (arrasto) { if (arrasto.alca) esticar(e.clientX, e.clientY); else arrastar(ponto(e)); return; }
   const c = e.getCoalescedEvents?.() || [];
-  for (const x of c.length ? c : [e]) { const p = ponto(x); if (riscados) apagarEm(p); else { const l = atual || lacoPts, u = l?.at(-1); if (l && Math.hypot(p.x - u.x, p.y - u.y) > .5 / z) l.push(p); } }
+  for (const x of c.length ? c : [e]) { const p = ponto(x); if (riscados) apagarEm(p); else { const l = atual || lacoPts, u = l?.at(-1); if (l && Math.hypot(p.x - u.x, p.y - u.y) > .5 / z) l.push(p); if (atual?.pega) { const g = atual.pega, dx = Math.abs(p.x - g.ini.x), dy = Math.abs(p.y - g.ini.y); if (g.id && dy > .5 * g.S && dy > 1.8 * dx) comecarArrasto(); else if (Math.max(dx, dy) > (g.id ? .75 : .35) * g.S) { if (g.id || g.parte) atual.pega = null; else comecarArrasto(); } } } }
   pintar();
 });
 const soltar = e => {
@@ -442,7 +467,7 @@ const soltar = e => {
   fimTraco(e.pointerType);
 };
 /** Dois toques rapidos com a ponta do Pencil, no mesmo lugar: troca entre lapis e borracha. */
-const ferramenta = f => { ferr = f; if (P) { if (ferr === "laco") entender(false); marcar(); } };
+const ferramenta = f => { if (f !== "laco" || ferr !== "laco") { soltarLaco(); colando = false; } ferr = f; if (P) { if (ferr === "laco") entender(false); marcar(); } };
 let ultPonta = null;
 function toqueDuplo(p, t) {
   const S = 18 * cfg.escala / 100, u = ultPonta, agora = performance.now(); ultPonta = { x: p.x, y: p.y, q: agora, t }; if (!u || agora - u.q > 420 || Math.hypot(u.x - p.x, u.y - p.y) > Math.max(.7 * S, 9 / z)) return false;
@@ -451,14 +476,15 @@ function toqueDuplo(p, t) {
 }
 function fimTraco(tipo) {
   idCaneta = null; cortado = false; if (tipo !== "mouse") ultCaneta = performance.now();
-  if (arrasto) { const a = arrasto; arrasto = null; if (a.alca) { marcar(); return; } if (a.d) { mudou(() => P.mover(sel, a.d)); const x = P.achar(a.id); if (x) bip(P.altura(x.n), x.p, x.m); marcar(); } else abrirOpcoes(a.id); return; }
+  if (atual?.pega?.id) { const g = atual.pega, p = atual.at(-1), dy = Math.abs(p.y - g.ini.y); if (dy > .3 * g.S && dy > 1.5 * Math.abs(p.x - g.ini.x)) comecarArrasto(); } // um grau so: movimento curto
+  if (arrasto) { const a = arrasto; arrasto = null; if (a.alca) { marcar(); return; } if (a.sinal) { a.sinal.g.classList.remove("sel"); if (Math.hypot(a.dx || 0, a.dy || 0) > .5 * a.S) soltarSinal(a); if (a.sinal.g.isConnected) a.sinal.g.removeAttribute("transform"); pintar(); return; } if (a.d) { mudou(() => P.mover(sel, a.d)); const x = P.achar(a.id); if (x) bip(P.altura(x.n), x.p, x.m); marcar(); } else abrirOpcoes(a.id); return; }
   if (riscados) { const r = riscados; riscados = null; const leve = !r.sai.size && Math.hypot(r.p.x - r.ini.x, r.p.y - r.ini.y) < 8 / z; fimBorracha(r); if (leve && tipo === "pen") toqueDuplo(r.p); else ultPonta = null; } else if (lacoPts) { const l = lacoPts; lacoPts = null; fimLaco(l); }
   else if (atual) {
     const t = atual; atual = null; const b = Rede.caixa([t]), S = ativo?.ref?.S || 13, mini = b.w < Math.max(3 / z, .22 * S) && b.h < Math.max(3 / z, .22 * S);
     if (!mini) ultPonta = null; else if (tipo === "pen" && !carimbo && !colando && toqueDuplo({ x: b.cx, y: b.cy }, t)) return;
     if (mini && !ativo?.ts.length) { // toque do Pencil sem tinta aberta
       const novo = ativo; blocos = blocos.filter(x => x !== novo); ativo = null; pintar(); botaoPronto(); const a = alvo(b.cx, b.cy);
-      if (carimbo) { const id = a && notaPerto(a); if (id) usarCarimbo(id); return; } if (colando && clip) { tocarFolha({ x: b.cx, y: b.cy }); colar(); return; }
+      if (carimbo) { const id = a && notaPerto(a); if (id) usarCarimbo(id); return; } if (colando && clip) { colarEm({ x: b.cx, y: b.cy }); return; }
       if (t.saiu) return; const n = notaEm(b.cx, b.cy, .75, .55); if (n) { selecionar(n); abrirOpcoes(n); return; }
       if (sel.length) { sel = []; marcar(); return; } if (!novo) return; // um pontinho perto de uma nota ainda pode ser ponto de aumento ou staccato
       if (!notaEm(b.cx, b.cy, 3, 3.4)) return; blocos.push(ativo = novo);
@@ -508,6 +534,8 @@ function converter(b, forcar, soVer) { // soVer: so diz se a tinta inteira ja e 
   let fm = acharF(crus); if (fm?.duvida) fm = null; const daF = new Set(fm?.ts || []), gp = Leitor.grampos(crus.filter(c => !daF.has(c[1])).map(c => c[2])), resto1 = crus.filter(c => !gp.usados.has(c[2])), bd = Leitor.bandeiras(resto1.filter(c => !daF.has(c[1])).map(c => c[1]), notas.filter(n => !n.pausa)), resto0 = resto1.filter(c => !bd.usados.has(c[1]));
   // formula de compasso no comeco, e textos fora da pauta (Allegro, nota = 80, cresc...)
   fm = fm || acharF(resto0); if (fm && b.formula) fm = { ...fm, ...b.formula, duvida: false };
+  if (soVer && !fm && !bd.r.length) { // dinamica ou crescendo sozinhos tambem valem na hora, com um pouco mais de espera
+    const s = Letras.separar(resto0.map(c => c[1])); return !s.resto.length && !s.duvidas.length && s.achadas.every(o => o.nota > .7) && s.achadas.length + gp.r.length > 0 ? "calma" : false; }
   if (soVer) return !gp.r.length && (fm && !fm.duvida && fm.nota > .7 ? fm.ts.length === resto0.length : !fm && bd.r.length > 0 && !resto0.length);
   if (fm?.duvida) { b.ruim = true; perguntarFormula(b, fm); return; }
   const mf = fm?.proximo && b.m + 1 < P.total ? b.m + 1 : b.m, lidos = new Set(fm ? fm.ts : []), textos = Texto.linhas(resto0.map(c => c[1]).filter(t => !lidos.has(t))).filter(o => o.bpm || !(w => w.achadas.length && !w.resto.length && !w.duvidas.length)(Letras.separar(o.ts)));
@@ -542,7 +570,8 @@ function perguntarFormula(b, fm) {
 let esperaTinta = 0;
 function esperarTinta() {
   clearTimeout(esperaTinta); const b = ativo; if (!b?.ref || !b.ts.length) return;
-  esperaTinta = setTimeout(() => { if (ativo === b && !atual && !riscados && idCaneta === null && b.ts.length && converter(b, false, true)) entender(false); }, 700);
+  const vale = () => ativo === b && !atual && !riscados && idCaneta === null && b.ts.length && converter(b, false, true);
+  esperaTinta = setTimeout(() => { const v = vale(); if (v === "calma") esperaTinta = setTimeout(() => { if (vale()) entender(false); }, 500); else if (v) entender(false); }, 700);
 }
 /** Onde (compasso e tempo) cai o x da tinta. Com de, procura o fim de um sinal que comeca em de. */
 function tempoEm(b, X, de) {
@@ -658,10 +687,10 @@ function salvarDiario() { while (diario.length > 250) diario.shift(); try { loca
 function anotar(b, ts, r, fim) { diario.push({ ts: enxuto(ts), lido: r.cmds.map(c => [c.tipo, c.valor || c.nome || c.alter, c.pontos, c.cabecas?.map(h => +h.y.toFixed(1))]), estranhos: r.estranhos.length, ok: Array.isArray(fim) }); salvarDiario(); }
 
 // ---------- borracha e laco ----------
-function alvosBorracha() {
+function alvosBorracha(so) {
   const o = folha.getBoundingClientRect(), v = area.getBoundingClientRect(), r = [];
   for (const l of linhas) if (l.feita) { const k = l.div.getBoundingClientRect(); if (k.bottom < v.top || k.top > v.bottom) continue;
-    const cx = (g, f) => { const c = g.getBoundingClientRect(); if (c.width || c.height) r.push({ g, x0: (c.left - o.left) / z, x1: (c.right - o.left) / z, y0: (c.top - o.top) / z, y1: (c.bottom - o.top) / z, l, ...f }); };
+    const cx = (g, f) => { if (so && !so.includes(f.t)) return; const c = g.getBoundingClientRect(); if (c.width || c.height) r.push({ g, x0: (c.left - o.left) / z, x1: (c.right - o.left) / z, y0: (c.top - o.top) / z, y1: (c.bottom - o.top) / z, l, ...f }); };
     l.div.querySelectorAll("g.note").forEach(g => { g.querySelectorAll("g.notehead").forEach(c => cx(c, { t: "nota", id: g.id })); g.querySelectorAll("g.accid").forEach(c => cx(c, { t: "acid", id: g.id })); });
     l.div.querySelectorAll("g.rest").forEach(g => { if (!P.auto.has(g.id)) cx(g, { t: "nota", id: g.id }); });
     l.div.querySelectorAll("g.artic,g.dots").forEach(g => { const n = g.closest("g.note") || g.closest("g.chord")?.querySelector("g.note") || g.closest("g.rest"); if (n) cx(g, { t: g.classList.contains("dots") ? "pontos" : "artic", id: n.id }); });
@@ -700,9 +729,10 @@ function fimBorracha(r) {
   }));
   folha.querySelectorAll(".saindo").forEach(g => g.classList.remove("saindo")); pintar(); botaoPronto();
 }
-function apagarSinal(a) { // acha no MusicXML o sinal desenhado mais perto
+const apagarSinal = a => acharSinal(a)?.f();
+function acharSinal(a) { // acha no MusicXML o sinal desenhado mais perto
   const g = geo(a.l), ox = a.l.div.offsetLeft, oy = a.l.div.offsetTop, S = 18 * cfg.escala / 100, x = a.pts ? Math.min(a.pts[0].x, a.pts.at(-1).x, a.x0 + S) : a.t === "wedge" ? a.x0 : (a.x0 + a.x1) / 2, y = (a.y0 + a.y1) / 2; let m = null;
-  const ver = (px, py, f) => { const d = Math.abs(px - x) + Math.abs(py - y) * .35; if (!m || d < m.d) m = { d, f }; };
+  const ver = (px, py, f, mais) => { const d = Math.abs(px - x) + Math.abs(py - y) * .35; if (!m || d < m.d) m = { d, f, ...mais }; };
   for (const q of g.pautas) {
     const d = P.ler(q.p, q.m);
     if (["slur", "tie", "fermata"].includes(a.t)) { for (const v of d.vozes.values()) for (const e of v.evs) for (const n of e.els) {
@@ -716,16 +746,20 @@ function apagarSinal(a) { // acha no MusicXML o sinal desenhado mais perto
       ver(ox + xDe({ p: q.p, s: q.s, m: q.m, t: o.t, vi: 0 }, g, q), oy + q.topo + 2 * q.S, () => {
         P.tocar(q.p, q.m); o.el.remove(); if (a.t !== "wedge") return;
         const k = e.getAttribute("number") || "1"; for (let i = q.m; i < P.total; i++) { const f = [...P.comp[q.p][i].getElementsByTagName("wedge")].find(w => (w.getAttribute("number") || "1") === k && w.getAttribute("type") === "stop" && (i > q.m || o.t <= 0 || true)); if (f) { P.tocar(q.p, i); f.closest("direction").remove(); break; } }
-      });
+      }, { o, q, e, get fim() { const k = e.getAttribute("number") || "1"; for (let i = q.m; i < P.total; i++) { const x = P.ler(q.p, i).outros.find(w => w.el.localName === "direction" && [...w.el.getElementsByTagName("wedge")].some(w => (w.getAttribute("number") || "1") === k && w.getAttribute("type") === "stop") && (i > q.m || w.t > o.t)); if (x) return { m: i, t: x.t }; } return null; } });
     }
   }
-  if (m && m.d < S * 9) m.f();
+  return m && m.d < S * 9 ? m : null;
 }
 function fimLaco(l) {
+  if (l.length < 6 && clip?.tipo === "notas" && colando) { const id = notaEm(l[0].x, l[0].y, 1, .8); if (!id || !sel.includes(id)) { pintar(); return colarEm(l[0]); } }
+  soltarLaco();
   const dentro = (x, y) => { let d = false; for (let i = 0, j = l.length - 1; i < l.length; j = i++) if ((l[i].y > y) !== (l[j].y > y) && x < (l[j].x - l[i].x) * (y - l[i].y) / (l[j].y - l[i].y) + l[i].x) d = !d; return d; };
   sel = []; for (const z of linhas) if (z.feita) for (const [id, n] of geo(z).notas) if (!P.auto.has(id) && dentro(z.div.offsetLeft + n.x, z.div.offsetTop + n.y)) sel.push(id);
+  if (l.length >= 6) for (const a of alvosBorracha(["dynamics", "words", "wedge"])) { const y = (a.y0 + a.y1) / 2; if (dentro((a.x0 + a.x1) / 2, y) || (a.t === "wedge" && dentro(a.x0 + 2, y) && dentro(a.x1 - 2, y))) { a.achado = acharSinal(a); if (a.achado) lacados.push(a); } }
   if (l.length < 6) { const id = notaEm(l[0].x, l[0].y, 1, .8); if (id) sel = [id]; } if (sel.length) { entrada = false; const p = posDaNota(sel[0]); if (p) cursor = p; } marcar(); pintar();
-  comandos(); if (sel.length > 1) avisar("Arraste para mudar a altura, ou use os comandos abaixo.");
+  if (sel.length || lacados.length) { const c = tentar(() => P.copiarNotas(sel, dirsDoLaco())); if (c) { clip = c; colando = true; lacados.feito = true; for (const a of lacados) a.g.classList.add("sel"); avisar("Copiado. Toque onde quer colar.", 3000); } } else colando = false;
+  comandos();
 }
 
 // ---------- som ----------
@@ -738,10 +772,24 @@ function nota(freq, ini, dur, vol = 0.13) {
   o.connect(g); o2.connect(g2).connect(g); g.connect(a.destination); for (const x of [o, o2]) { x.start(ini); x.stop(ini + dur + 0.08); }
   return [o, o2];
 }
+const midiDe = (h, trans) => h.oit * 12 + SEMITONS[h.grau] + h.alter + trans + 12;
 const freq = (h, trans) => 440 * 2 ** ((h.oit * 12 + SEMITONS[h.grau] + h.alter + trans - 57) / 12);
-function bip(h, p, m) { if (h && !h.unp) try { nota(freq(h, P.estado(p, Math.min(m, P.total - 1)).cromatico), audio().currentTime, 0.3); } catch (e) { console.warn(e); } }
-function tocar() {
-  if (toque) return pararToque();
+function bip(h, p, m) { if (h && !h.unp) try { const pr = Sons.programa(p), tr = P.estado(p, Math.min(m, P.total - 1)).cromatico, a = audio(); if (!Sons.tocarNota(a, pr, midiDe(h, tr), a.currentTime, .35, .5)) { nota(freq(h, tr), a.currentTime, 0.3); Sons.carregar(a, pr).catch(() => {}); } } catch (e) { console.warn(e); } }
+let carregando = 0;
+async function tocar() {
+  if (toque) return pararToque(); if (carregando) { carregando = 0; $("#btTocar").textContent = "▶ Tocar"; return; }
+  const au = reg?.audio; if (au?.blob instanceof Blob) { if (au.de === P.exportar()) return tocarMuse(au.blob); if (!au.avisei) { au.avisei = true; avisar("A partitura mudou desde o áudio MuseSounds. Tocando com os sons do iPad; envie de novo ao PC para atualizar.", 5000); } }
+  const a = audio(), falta = Sons.faltam(); if (falta.length) { const eu = carregando = Date.now(), de = P; $("#btTocar").textContent = "Baixando sons…"; await Promise.allSettled(falta.map(x => Sons.carregar(a, x))); if (carregando !== eu || P !== de) return; carregando = 0; if (Sons.faltam().length) avisar("Sem internet para baixar os sons. Tocando com o som simples.", 3500); }
+  tocarJa();
+}
+/** Audio feito pelo MuseScore do PC com MuseSounds; a linha segue pelo tempo de cada compasso. */
+function tocarMuse(blob) {
+  const el = new Audio(URL.createObjectURL(blob)), marcas = []; let t = 0, seg = .6 / P.D; for (let m = 0; m < P.total; m++) { const v = +P.comp[0][m].querySelector("sound[tempo]")?.getAttribute("tempo") || 0; if (v) seg = 60 / v / P.D; else if (!m) seg = 60 / 120 / P.D; const d = P.ler(0, m).len * seg; marcas.push({ m, t0: t, t1: t + d }); t += d; }
+  const ini = marcas[cursor?.m || 0]?.t0 || 0; toque = { osc: [{ stop() { el.pause(); URL.revokeObjectURL(el.src); } }], muse: el }; $("#btTocar").textContent = "■ Parar"; el.onended = pararToque; el.onloadedmetadata = () => { if (ini) el.currentTime = ini; };
+  el.play().catch(e => { console.warn(e); pararToque(); avisar("Não consegui tocar este áudio."); }); const eu = toque, passo = () => { if (toque !== eu) return; const x = marcas.find(q => el.currentTime < q.t1), r = $("#tocando"); if (x && r) linhaTocando(r, x, (el.currentTime - x.t0) / (x.t1 - x.t0)); toque.q = requestAnimationFrame(passo); }; passo();
+}
+function linhaTocando(r, x, f) { const l = linhaDe(x.m); if (!l?.feita) { if (l) desenhar(l); else return; } const q = geo(l).pautas.filter(w => w.m === x.m); if (!q.length) return; r.hidden = false; Object.assign(r.style, { left: l.div.offsetLeft + q[0].ini + (q[0].x1 - q[0].ini) * Math.max(0, Math.min(1, f)) + "px", top: l.div.offsetTop + q[0].topo - 10 + "px", height: q.at(-1).topo + 4 * q.at(-1).S - q[0].topo + 20 + "px" }); }
+function tocarJa() {
   const a = audio(), tempoEm = m => +P.comp[0][m].querySelector("sound[tempo]")?.getAttribute("tempo") || 0; let bpm = 0, seg; for (let m = cursor?.m || 0; m >= 0 && !bpm; m--) bpm = tempoEm(m); seg = 60 / (bpm || 100) / P.D;
   toque = { m: cursor?.m || 0, t: a.currentTime + 0.12, osc: [], marcas: [], presas: new Map() };
   $("#btTocar").textContent = "■ Parar";
@@ -758,7 +806,7 @@ function tocar() {
             let i = vv.evs.indexOf(ev) + 1; if (i >= vv.evs.length) { if (++mm >= P.total) break; const k = texto(nn, "voice", "1"); vv = P.ler(p, mm).vozes.get(k); i = 0; if (!vv) break; }
             ev = vv.evs[i]; nn = ev?.els.find(x => P.igual(x, n)); if (nn) dur += ev.dur;
           }
-          toque.osc.push(...nota(freq(h, tr), toque.t + e.t * seg, Math.max(0.05, dur * seg - 0.03), 0.13 / Math.sqrt(P.partes.length)));
+          { const ti = toque.t + e.t * seg, du = Math.max(0.05, dur * seg - 0.03); toque.osc.push(...(Sons.tocarNota(a, Sons.programa(p), midiDe(h, tr), ti, du, .42 / Math.sqrt(P.partes.length)) || nota(freq(h, tr), ti, du, 0.13 / Math.sqrt(P.partes.length)))); }
         }
       }
       toque.marcas.push({ m, t0: toque.t, t1: toque.t + len * seg }); toque.t += len * seg; toque.m++;
@@ -793,7 +841,7 @@ const opTons = v => TONS.map((n, i) => `<option value="${i - 7}" ${i - 7 === v ?
 
 async function janelaInicio() {
   const l = (await Arquivos.listar()).sort((a, b) => b.quando - a.quando);
-  janela(`<h2>Partituras</h2><div class="op"><button class="forte" data-x="nova">Nova partitura</button><button data-x="abrir">Abrir arquivo do MuseScore</button></div>
+  janela(`<h2>Partituras</h2><div class="op"><button class="forte" data-x="nova">Nova partitura</button><button data-x="abrir">Abrir arquivo ou áudio do PC</button></div>
     <p>No iPad, escolha o arquivo <b>.musicxml</b> na pasta “Partitura iPad” do Google Drive.</p>
     <h3>Neste aparelho</h3><div class="lista">${l.map(r => `<div><button class="nome" data-x="ir|${r.id}">${esc(r.titulo)} <small>${new Date(r.quando).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" })}</small></button><button data-x="apagar|${r.id}" aria-label="Apagar ${esc(r.titulo)}">Apagar</button></div>`).join("") || "<p>Nenhuma ainda.</p>"}</div>
     <h3>Escrita à mão</h3><div class="op"><button data-x="ensinar">Ensinar minha letra</button><button data-x="ajuda">Como escrever</button><button data-x="diario">Enviar amostras da minha escrita</button></div><h3>Tamanho da pauta (muda quantos compassos cabem na linha)</h3><div class="op"><button data-x="tam|-10">Menor</button><button data-x="tam|10">Maior</button></div><h3>Números de cima do teclado</h3><div class="op"><button data-x="num">${cfg.numeros === "valores" ? "Valores das notas (como no keypad)" : "Intervalos (como no Sibelius)"}</button></div><h3>Aplicativo</h3><div class="op">${instalado ? "" : '<button data-x="instalar">Instalar</button>'}<button data-x="versao">Procurar atualização</button><button data-x="copia">Guardar cópia de tudo</button><button data-x="trazer">Trazer cópia</button></div><p><small>Versão ${VERSAO}. Atualiza sozinho com internet.</small></p>${P ? '<div class="fim"><button data-x="fechar">Voltar</button></div>' : ""}`, {
@@ -858,9 +906,9 @@ function janelaInserir() {
   });
 }
 function janelaAjuda() {
-  janela(`<h2>Como usar</h2><h3>Pencil</h3><ul><li><b>Escreva o compasso inteiro.</b> A pauta fica verde. Ela vira nota quando você escreve em outro compasso, toca fora com o Pencil ou toca em <b>Pronto</b>. Pode apoiar a mão.</li><li><b>Pauta laranja:</b> os tempos passaram do tamanho. Corrija a tinta e toque em Pronto.</li><li><b>Nota laranja:</b> fiquei em dúvida. Toque nela e escolha a certa.</li><li><b>Quiálteras:</b> junte as notas com a barra; se precisar, escreva um 3 em cima.</li><li><b>Fórmula de compasso:</b> escreva um número sobre o outro no começo do compasso (3/4, 6/8…).</li><li><b>Andamento e textos:</b> escreva Allegro, ♩ = 80, dolce, rit… fora da pauta.</li><li><b>Borracha rápida:</b> dois toques com a ponta do Pencil no mesmo lugar; mais dois voltam ao lápis.</li><li><b>Dinâmicas:</b> escreva p, pp, mp, mf, f, ff, sf, sfz… abaixo ou acima da pauta, fora das linhas.</li><li><b>Crescendo e diminuendo:</b> desenhe abaixo da pauta.</li><li><b>Notas escolhidas (azuis):</b> arraste para cima ou para baixo.</li></ul>
+  janela(`<h2>Como usar</h2><h3>Pencil</h3><ul><li><b>Escreva o compasso inteiro.</b> A pauta fica verde. Ela vira nota quando você escreve em outro compasso, toca fora com o Pencil ou toca em <b>Pronto</b>. Pode apoiar a mão.</li><li><b>Pauta laranja:</b> os tempos passaram do tamanho. Corrija a tinta e toque em Pronto.</li><li><b>Nota laranja:</b> fiquei em dúvida. Toque nela e escolha a certa.</li><li><b>Quiálteras:</b> junte as notas com a barra; se precisar, escreva um 3 em cima.</li><li><b>Fórmula de compasso:</b> escreva um número sobre o outro no começo do compasso (3/4, 6/8…).</li><li><b>Andamento e textos:</b> escreva Allegro, ♩ = 80, dolce, rit… fora da pauta.</li><li><b>Borracha rápida:</b> dois toques com a ponta do Pencil no mesmo lugar; mais dois voltam ao lápis.</li><li><b>Dinâmicas:</b> escreva p, pp, mp, mf, f, ff, sf, sfz… abaixo ou acima da pauta, fora das linhas.</li><li><b>Crescendo e diminuendo:</b> desenhe abaixo da pauta.</li><li><b>Arrastar:</b> ponha a ponta na cabeça da nota e puxe para cima ou para baixo. Dinâmicas, textos e crescendos também andam; segure a ponta de um crescendo para esticá-lo.</li><li><b>Mais um traço na haste</b> muda colcheia em semicolcheia; a borracha na barra faz o contrário.</li></ul>
     <h3>Dedos</h3><ul><li><b>Um dedo</b> move a página; <b>dois dedos</b> aproximam e afastam.</li><li><b>Toque num compasso</b> para escolher; puxe as bolinhas azuis para pegar mais. Embaixo aparecem copiar, colar, transpor e o resto.</li><li><b>Toque e segure</b> no compasso, na barra de compasso, numa nota, acima ou abaixo da pauta: abre o menu daquele lugar.</li><li><b>Três dedos:</b> para a esquerda desfaz, para a direita refaz, juntar copia, abrir cola.</li><li><b>Três toques na clave</b> escolhem a pauta inteira; <b>dois toques</b> fora dela desmarcam.</li></ul>
-    <h3>Borracha e laço</h3><ul><li><b>Borracha:</b> toque ou passe sobre tinta, notas, acidentes, pontos, ligaduras, dinâmicas ou o número da quiáltera.</li><li><b>Laço:</b> circule notas para mover, copiar ou transpor.</li></ul>
+    <h3>Borracha e laço</h3><ul><li><b>Borracha:</b> toque ou passe sobre tinta, notas, acidentes, pontos, ligaduras, dinâmicas ou o número da quiáltera.</li><li><b>Laço:</b> circule o que quiser (notas, dinâmicas, ligaduras, textos) e toque onde quer colar, quantas vezes precisar.</li></ul><h3>MuseSounds</h3><ul><li>Toque em <b>Enviar ao PC</b> e salve na pasta “Partitura iPad” do Drive. Com a ponte ligada, o PC cria ao lado um arquivo “MuseSounds.mp3”. Abra esse arquivo aqui, em Arquivo → Abrir arquivo: o botão <b>Tocar</b> passa a usar esse som até você mudar a partitura.</li></ul>
     <h3>Com o teclado</h3><ul><li><b>N</b> começa, <b>A–G</b> escreve. O <b>teclado numérico</b> é o keypad do Sibelius; os <b>números de cima</b> põem intervalos (Shift: para baixo). Sem teclado numérico, troque em Arquivo → Números de cima.</li><li><b>Shift + letra</b> soma ao acorde; <b>R</b> repete; <b>↑ ↓</b> mudam a altura e <b>Ctrl + ↑ ↓</b> a oitava.</li><li><b>S</b> ligadura, <b>H</b> crescendo, <b>Shift + H</b> diminuendo, <b>Ctrl + 3</b> tercina, <b>Ctrl + E</b> expressão, <b>Ctrl + L</b> letra, <b>Ctrl + K</b> cifra, <b>Ctrl + T</b> texto, <b>K</b> armadura, <b>Q</b> clave, <b>T</b> fórmula, <b>I</b> instrumentos, <b>W</b> partes, <b>X</b> haste.</li></ul><div class="fim"><button data-x="volta">Voltar</button></div>`, { volta: janelaInicio });
 }
 function janelaEnsinar() {
@@ -893,11 +941,12 @@ async function guardarJa() {
 }
 async function enviar() {
   entender(false); if (blocos.length) return avisar("Há um compasso laranja para corrigir antes de enviar.", 4000); await guardarJa();
-  const nome = (reg.arquivo || P.titulo).replace(/ \(iPad\)$/, "").replace(/[\\/:*?"<>|]/g, "-") + " (iPad).musicxml", r = await Arquivos.enviar(nome, P.exportar());
+  const nome = (reg.arquivo || P.titulo).replace(/ \(iPad\)$/, "").replace(/[\\/:*?"<>|]/g, "-") + " (iPad).musicxml", xmlDe = P.exportar(), r = await Arquivos.enviar(nome, xmlDe); if (r !== "cancelado") reg.enviada = xmlDe;
   if (r === "baixado") avisar("Arquivo baixado: " + nome); else if (r === "enviado") avisar("Pronto. Se salvou na pasta “Partitura iPad” do Drive, o PC converte sozinho.", 4500);
 }
 $("#arquivo").onchange = async e => {
   const f = e.target.files[0]; e.target.value = ""; if (!f) return;
+  if (/\.(mp3|m4a|wav)$/i.test(f.name) || f.type.startsWith("audio/")) { if (!P) return avisar("Abra antes a partitura deste áudio.", 4000); reg.audio = { blob: new Blob([await f.arrayBuffer()], { type: f.type || "audio/mpeg" }), de: reg.enviada || P.exportar(), nome: f.name }; await guardarJa(); if (dlg.open) dlg.close(); return avisar(reg.audio.de === P.exportar() ? "Áudio guardado. O botão Tocar agora usa MuseSounds." : "Áudio guardado, mas a partitura mudou depois do envio. Envie de novo ao PC.", 5000); }
   try { const xml = await Arquivos.ler(f); await guardarJa(); abrir(xml, { id: String(Date.now()), arquivo: f.name.replace(/\.[^.]+$/, "") }); if (dlg.open) dlg.close(); guardarLogo(); } catch (x) { console.warn(x); avisar(x.message, 5000); }
 };
 const tamanho = d => { cfg.escala = Math.min(150, Math.max(35, cfg.escala + d)); salvarCfg(); remontar(); };

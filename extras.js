@@ -52,7 +52,7 @@
     },
     enarmonia(ids) { this.mudarAltura(ids, x => { if (x.unp) return x; const midi = x.oit * 12 + S[x.grau] + x.alter; for (const d of x.alter < 0 ? [-1, 1] : [1, -1]) { const i = x.oit * 7 + x.grau + d, g = ((i % 7) + 7) % 7, o = Math.floor(i / 7), a = midi - o * 12 - S[g]; if (Math.abs(a) <= 1) return { grau: g, oit: o, alter: a }; } return x; }); },
     /** Muda os valores de um trecho copiado: fator 2 ou 0.5. */
-    escalar(clip, k) { const i = TIPOS.map(t => t[0]), novo = v => { const q = i[i.indexOf(v.tipo) + (k > 1 ? -1 : 1)]; if (!q) throw new Error("Não há valor de nota " + (k > 1 ? "maior" : "menor") + " que este."); return { ...v, tipo: q }; }; return { ...clip, evs: clip.evs.map(e => ({ ...e, t: e.t * k, valor: novo(e.valor) })) }; },
+    escalar(clip, k) { if (clip.tups?.length) throw new Error("Isto não funciona com quiálteras."); const i = TIPOS.map(t => t[0]), novo = v => { const q = i[i.indexOf(v.tipo) + (k > 1 ? -1 : 1)]; if (!q) throw new Error("Não há valor de nota " + (k > 1 ? "maior" : "menor") + " que este."); return { ...v, tipo: q }; }; return { ...clip, evs: clip.evs.map(e => ({ ...e, t: e.t * k, valor: novo(e.valor) })) }; },
     esticar(ids, k) {
       return this.editar(() => { const c = this.copiarNotas(ids); if (!c || c.evs.some(e => e.i || e.vi !== c.evs[0].vi)) throw new Error("Escolha notas de uma só pauta e voz."); const l = ids.map(i => this.achar(i)).filter(Boolean).sort((a, b) => a.m - b.m || a.t - b.t), a = l[0], clip = this.escalar(c, k);
         const pos = { p: a.p, s: a.s, m: a.m, t: a.t }; if (k < 1) this.apagar(ids); return this.colarNotas(clip, pos); });

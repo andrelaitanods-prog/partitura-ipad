@@ -944,24 +944,35 @@ class Partitura {
     } });
   }
   /** Notas soltas (laco): guarda valor, alturas, articulacoes e a distancia da primeira. */
-  copiarNotas(ids) {
+  /** dirs: [{p, s, m, t, el, fim}] = dinamicas, textos e crescendos que vao junto. Ligaduras e quialteras inteiras tambem vao. */
+  copiarNotas(ids, dirs = []) {
+    const mais = new Set(ids); for (const id of ids) { const a = this.achar(id); if (a?.e.tup) for (const e of a.v.evs) if (e.tup && e.tup.t0 === a.e.tup.t0 && e !== a.e) for (const n of e.els) mais.add(n.getAttribute("id")); } ids = [...mais];
     const evs = new Map(); let ini = null;
     for (const id of ids) { const a = this.achar(id); if (!a) continue; const k = a.e.els[0].getAttribute("id"); if (!evs.has(k)) evs.set(k, { a, ids: [] }); evs.get(k).ids.push(id); }
     const abs = a => { let t = a.t; for (let i = 0; i < a.m; i++) t += this.ler(a.p, i).len; return t; }, l = [...evs.values()].map(x => ({ ...x, t: abs(x.a), i: this.pautas.findIndex(q => q.p === x.a.p && q.s === x.a.s), vi: this.indiceVoz(x.a.p, x.a.m, x.a.k) }));
-    if (!l.length) return null; if (l.some(x => x.a.e.tup)) throw new Error("Para copiar quiálteras, escolha o compasso inteiro.");
-    ini = Math.min(...l.map(x => x.t)); const i0 = Math.min(...l.map(x => x.i));
-    return { tipo: "notas", D: this.D, evs: l.sort((a, b) => a.t - b.t).map(x => ({ t: x.t - ini, i: x.i - i0, vi: x.vi, valor: this.valorDe(x.ids[0]), alturas: x.a.e.pausa ? null : x.ids.map(id => this.altura(this.nota(id))), sinais: [...(filho(x.a.e.els[0], "notations")?.children || [])].filter(c => ["articulations", "technical", "fermata", "ornaments"].includes(c.localName)).map(c => c.cloneNode(true)) })) };
+    if (!l.length && !dirs.length) return null; l.sort((a, b) => a.t - b.t);
+    const pa = (s, p) => this.pautas.findIndex(q => q.p === p && q.s === s), sd = dirs.map(o => ({ o, t: abs(o), t2: o.fim ? abs({ p: o.p, ...o.fim }) : null, i: pa(o.s, o.p) })); ini = Math.min(...l.map(x => x.t), ...sd.map(x => x.t)); const i0 = Math.min(...l.map(x => x.i), ...sd.map(x => x.i));
+    const tups = [], slurs = [], ties = []; for (const x of l) { const g = x.a.e.tup; if (!g) continue; const t = x.t - x.a.t + g.t0; if (!tups.some(u => u.t === t - ini && u.i === x.i - i0 && u.vi === x.vi)) tups.push({ t: t - ini, i: x.i - i0, vi: x.vi, a: g.a, n: g.n, valor: this.simples((g.t1 - g.t0) / g.n) }); }
+    const ab = []; l.forEach((x, k) => { const s = x.a.e.els.flatMap(n => [...n.getElementsByTagName("slur")]); for (const y of s) if (y.getAttribute("type") === "stop") { const j = ab.findIndex(o => o.p === x.a.p && o.n === (y.getAttribute("number") || "1")); if (j >= 0) slurs.push([ab.splice(j, 1)[0].k, k]); } for (const y of s) if (y.getAttribute("type") === "start") ab.push({ k, p: x.a.p, n: y.getAttribute("number") || "1" });
+      x.ids.forEach((id, j) => { const n = this.nota(id); if (filhos(n, "tie").some(q => q.getAttribute("type") === "start") && l.some(w => w.i === x.i && w.vi === x.vi && Math.abs(w.t - x.t - x.a.e.dur) < 1 && w.ids.some(z => this.igual(this.nota(z), n)))) ties.push([k, j]); }); });
+    return { tups, slurs, ties, dirs: sd.map(x => ({ t: x.t - ini, t2: x.t2 === null ? null : x.t2 - ini, i: x.i - i0, el: x.o.el.cloneNode(true) })),  tipo: "notas", D: this.D, evs: l.sort((a, b) => a.t - b.t).map(x => ({ t: x.t - ini, i: x.i - i0, vi: x.vi, valor: this.valorDe(x.ids[0]), alturas: x.a.e.pausa ? null : x.ids.map(id => this.altura(this.nota(id))), sinais: [...(filho(x.a.e.els[0], "notations")?.children || [])].filter(c => ["articulations", "technical", "fermata", "ornaments"].includes(c.localName)).map(c => c.cloneNode(true)) })) };
   }
   colarNotas(clip, pos) {
     return this.editar(() => {
-      const i0 = this.pautas.findIndex(q => q.p === pos.p && q.s === pos.s), ids = [];
-      for (const e of clip.evs) {
+      const i0 = this.pautas.findIndex(q => q.p === pos.p && q.s === pos.s), ids = [], feitas = [];
+      const onde = (q, dt, fim) => { let m = pos.m, t = pos.t + dt * this.D / clip.D; for (;;) { if (m >= this.total) this.acrescentar(m - this.total + 1); const len = this.ler(q.p, m).len; if (t < len - .5 || (fim && t < len + .5)) return { m, t }; t -= len; m++; } };
+      for (const g of clip.tups || []) { const q = this.pautas[i0 + g.i]; if (!q) continue; const { m, t } = onde(q, g.t), len = this.ler(q.p, m).len; if (t + this.real(g.valor) * g.n > len + 1) throw new Error("A quiáltera ficaria atravessada na barra. Cole em outro tempo."); this.tupleto({ p: q.p, s: q.s, vi: g.vi, m, t }, g.valor, g.a, g.n); }
+      for (const [k, e] of clip.evs.entries()) {
         const q = this.pautas[i0 + e.i]; if (!q || !e.valor) continue;
-        let m = pos.m, t = pos.t + e.t * this.D / clip.D; while (m < this.total && t >= this.ler(q.p, m).len - 0.5) { t -= this.ler(q.p, m).len; m++; }
-        if (m >= this.total) this.acrescentar(m - this.total + 1);
-        const r = this.inserir({ p: q.p, s: q.s, vi: e.vi, m, t }, e.valor, e.alturas); r.ids.forEach(id => this.auto.delete(id)); ids.push(...r.ids);
+        const { m, t } = onde(q, e.t);
+        const r = this.inserir({ p: q.p, s: q.s, vi: e.vi, m, t }, e.valor, e.alturas); r.ids.forEach(id => this.auto.delete(id)); ids.push(...r.ids); feitas[k] = r.ids;
         if (e.sinais.length && e.alturas) { const n = this.nota(r.ids[0]); if (n) for (const c of e.sinais) this.notacoes(n).append(this.doc.importNode(c, true)); }
       }
+      for (const [k, j] of clip.ties || []) { const id = feitas[k]?.[j], n = id && this.nota(id); if (n && !filhos(n, "tie").some(x => x.getAttribute("type") === "start")) this.ligaduraValor(id); }
+      for (const [a, b] of clip.slurs || []) if (feitas[a] && feitas[b]) this.ligaduraExpressao(feitas[a][0], feitas[b][0]);
+      for (const o of clip.dirs || []) { const q = this.pautas[i0 + o.i]; if (!q) continue; const de = onde(q, o.t), w = o.el.getElementsByTagName("wedge")[0], acima = o.el.getAttribute("placement") === "above"; if (w) { if (o.t2 !== null) this.grampoEm(q.p, q.s, de, onde(q, o.t2, true), w.getAttribute("type"), acima); continue; }
+        this.tocar(q.p, de.m); const d = this.ler(q.p, de.m), el = this.doc.importNode(o.el, true); for (const x of filhos(el, "voice")) x.remove(); const st = filho(el, "staff"); if (st) st.textContent = q.s; else if (q.n > 1) el.append(this.el("staff", q.s));
+        if (el.getElementsByTagName("dynamics").length) d.outros = d.outros.filter(x => !(Math.abs(x.t - de.t) < 1 && x.el.localName === "direction" && +texto(x.el, "staff", 1) === q.s && x.el.getElementsByTagName("dynamics").length)); d.outros.push({ el, t: de.t }); this.gravar(q.p, de.m, d); }
       return ids;
     });
   }

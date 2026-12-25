@@ -57,7 +57,7 @@ function tocouDedo(d, t) {
   const o = folha.getBoundingClientRect(), p = { x: (d.x - o.left) / z, y: (d.y - o.top) / z }, a = alvo(p.x, p.y); fecharOpcoes(); fecharMenu(); if (!a) return;
   const S = a.q.S, fora = a.y < a.q.topo - 3 * S || a.y > a.q.topo + 7 * S || a.x > a.q.x1 + S, iP = pautasVis().findIndex(x => x.p === a.q.p && x.s === a.q.s);
   if (carimbo) { const id = notaPerto(a); if (id) usarCarimbo(id); return; }
-  if (clip?.tipo === "notas" && colando) { tocarFolha(p); colar(); return; }
+  if (clip?.tipo === "notas" && colando) { colarEm(p); return; }
   if (toques.length >= 2 && fora) { desmarcar(); return; }
   if (toques.length >= 3 && a.x < a.q.ini) { selB = { i0: iP, i1: iP, m0: 0, m1: P.total - 1 }; sel = []; marcar(); return; } // tres toques na clave: a pauta toda
   if (fora) { desmarcar(); return; }
@@ -65,7 +65,7 @@ function tocouDedo(d, t) {
   tocarFolha(p); sel = []; if (d.sh && selB) selB = { i0: Math.min(selB.i0, iP), i1: Math.max(selB.i1, iP), m0: Math.min(selB.m0, a.q.m), m1: Math.max(selB.m1, a.q.m) }; else selB = selB && selB.m0 === a.q.m && selB.m1 === a.q.m && selB.i0 === iP && toques.length === 1 ? null : { i0: iP, i1: iP, m0: a.q.m, m1: a.q.m };
   marcar();
 }
-function desmarcar() { selB = null; sel = []; entrada = false; colando = false; carimbo = null; if (ferr === "laco") ferr = "lapis"; fecharOpcoes(); fecharMenu(); marcar(); }
+function desmarcar() { soltarLaco(); selB = null; sel = []; entrada = false; colando = false; carimbo = null; if (ferr === "laco") ferr = "lapis"; fecharOpcoes(); fecharMenu(); marcar(); }
 function notaPerto(a) { let m = null; for (const [id, n] of geo(a.l).notas) { if (n.pausa) continue; const s = P.achar(id); if (!s || s.p !== a.q.p || s.s !== a.q.s) continue; const d = Math.abs(n.x - a.x) + .2 * Math.abs(n.y - a.y); if (d < a.q.S * 4 && (!m || d < m.d)) m = { id, d }; } return m?.id; }
 
 // ---------- compassos escolhidos ----------
@@ -86,7 +86,17 @@ function esticar(cx, cy) { const h = gest?.alca || arrasto?.alca; if (!h) return
 
 function copiar(cortar) {
   if (selB) { clip = P.copiar(pautasSel(), selB.m0, selB.m1); clip.onde = { ...selB }; clip.cortado = !!cortar; if (cortar) { const ps = pautasSel(), s = selB; mudou(() => P.esvaziar(ps, s.m0, s.m1)); } avisar(cortar ? "Recortado. Escolha outro compasso e toque em Colar." : "Copiado. Escolha outro compasso e toque em Colar."); selB = null; marcar(); return; }
-  if (!sel.length) return avisar("Escolha um compasso ou notas primeiro."); const c = tentar(() => P.copiarNotas(sel)); if (!c) return; clip = c; if (cortar) apagarSel(); sel = []; colando = true; if (ferr === "laco") ferr = "lapis"; marcar(); avisar("Copiado. Toque com o dedo ou o Pencil onde quer colar.", 3500);
+  if (!sel.length && !lacados.length) return avisar("Escolha um compasso ou notas primeiro."); const c = tentar(() => P.copiarNotas(sel, dirsDoLaco())); if (!c) return; clip = c; if (cortar) apagarLaco(); sel = []; colando = true; if (ferr === "laco") ferr = "lapis"; marcar(); avisar("Copiado. Toque com o dedo ou o Pencil onde quer colar.", 3500);
+}
+/** Sinais (dinamica, texto, crescendo) circulados com o laco, alem das notas em sel. */
+let lacados = [];
+function soltarLaco() { for (const a of lacados) a.g.classList.remove("sel"); lacados = []; }
+const dirsDoLaco = () => { const vi = new Set(); return lacados.map(a => a.achado).filter(x => x && !vi.has(x.o.el) && vi.add(x.o.el)).map(x => ({ p: x.q.p, s: x.q.s, m: x.q.m, t: x.o.t, el: x.o.el, fim: x.e.localName === "wedge" ? x.fim : null })).filter(x => x.el.getElementsByTagName("wedge").length === 0 || x.fim); };
+function apagarLaco() { const l = lacados; mudou(() => P.editar(() => { for (const a of l) acharSinal(a)?.f(); if (sel.length) P.apagar(sel.filter(id => P.nota(id))); })); lacados = []; sel = []; }
+/** Cola no tempo tocado: junto da nota que estiver ali ou no tempo mais proximo do compasso vazio. Da para colar varias vezes. */
+function colarEm(p) {
+  const a = alvo(p.x, p.y); if (!a) return; const b = { p: a.q.p, s: a.q.s, m: a.q.m, ref: refDe(a.l, a.q) }, X = (p.x - b.ref.x0) / a.q.S, id = notaEm(p.x, p.y, 1.3, 9), d = P.ler(b.p, b.m), vazio = [...d.vozes.values()].every(v => v.s !== b.s || v.evs.every(e => P.ehVaga(e))), bat = 4 / P.estado(b.p, b.m).tipo * P.D, t = id ? P.achar(id) : vazio ? { m: b.m, t: Math.floor(Math.max(0, Math.min(.999, (a.x - a.q.ini) / (a.q.x1 - a.q.ini))) * Math.round(d.len / bat)) * bat } : tempoEm(b, X);
+  cursor = { p: b.p, s: b.s, vi, m: t.m, t: t.t }; const r = mudou(() => P.colarNotas(clip, cursor)); if (!r) return; soltarLaco(); sel = r; selB = null; colando = true; marcar(); comandos(); avisar("Colado. Toque em outro lugar para colar de novo.", 2500);
 }
 function colar() {
   if (!clip) return avisar("Nada copiado ainda.");
@@ -98,15 +108,15 @@ function inverterHastes() {
   const dir = new Map(); for (const id of alvosNotas()) { const a = P.achar(id), l = linhaDe(a.m), n = geo(l).notas.get(id); if (!n || n.hasteY === undefined) continue; dir.set(a.e.els[0].getAttribute("id"), n.hasteY < n.y ? "down" : "up"); } if (dir.size) mudou(() => P.hastes(dir));
 }
 const ACOES_BARRA = {
-  apagar: () => { if (selB) { const ps = pautasSel(), s = selB; mudou(() => P.esvaziar(ps, s.m0, s.m1)); } else apagarSel(); marcar(); }, recortar: () => copiar(true), copiar: () => copiar(false), colar, inverter: inverterHastes, transpor: () => janelaTranspor(),
+  apagar: () => { if (selB) { const ps = pautasSel(), s = selB; mudou(() => P.esvaziar(ps, s.m0, s.m1)); } else apagarLaco(); marcar(); }, recortar: () => copiar(true), copiar: () => copiar(false), colar, inverter: inverterHastes, transpor: () => janelaTranspor(),
   tudo: () => { selB = { i0: 0, i1: pautasVis().length - 1, m0: 0, m1: P.total - 1 }; sel = []; marcar(); }, mais: () => { const n = selB.m1 - selB.m0 + 1, m = selB.m0; mudou(() => P.inserirCompassos(m, n)); marcar(); },
   menos: () => { const s = selB; if (s.m1 - s.m0 + 1 >= P.total) return avisar("A partitura precisa de pelo menos um compasso."); selB = null; mudou(() => P.editar(() => { for (let m = s.m1; m >= s.m0; m--) P.tirarCompasso(m); })); cursor = null; marcar(); },
   vozes: () => { const s = selB, ps = pautasSel(); mudou(() => P.trocarVozes(ps, s.m0, s.m1, 0, 1)); }, quialtera: () => mudou(() => P.virarQuialtera(sel)), desfazer: () => desfazer(), refazer: () => refazer(), fechar: () => { barraFixa = false; clip && (clip.onde = null); desmarcar(); }
 };
 function comandos() {
-  const c = $("#comandos"), notas = !selB && (sel.length > 1 || (sel.length && ferr === "laco")); if (!P || !(selB || notas || barraFixa || colando || carimbo)) { c.hidden = true; return; }
+  const c = $("#comandos"), notas = !selB && (sel.length > 1 || lacados.length || (sel.length && ferr === "laco")); if (!P || !(selB || notas || barraFixa || colando || carimbo)) { c.hidden = true; return; }
   const b = (k, n, on = true) => `<button data-c="${k}" ${on ? "" : "disabled"}>${n}</button>`;
-  c.innerHTML = (carimbo ? `<span>Toque nas notas que recebem <b>${esc(carimbo.nome)}</b></span>` : colando && !selB && !notas ? "<span>Toque onde colar</span>" : "") + (selB || notas ? b("apagar", "Apagar") + b("recortar", "Recortar") + b("copiar", "Copiar") : barraFixa && !carimbo ? b("copiar", "Copiar", sel.length) : "") + (clip && !carimbo && !(colando && !selB) ? b("colar", "Colar") : "") +
+  c.innerHTML = (carimbo ? `<span>Toque nas notas que recebem <b>${esc(carimbo.nome)}</b></span>` : colando && !selB && !notas ? "<span>Toque onde colar</span>" : colando && lacados.feito ? "<span><b>Copiado.</b> Toque onde quer colar</span>" : "") + (selB || notas ? b("apagar", "Apagar") + b("recortar", "Recortar") + b("copiar", "Copiar") : barraFixa && !carimbo ? b("copiar", "Copiar", sel.length) : "") + (clip && !carimbo && !(colando && !selB) ? b("colar", "Colar") : "") +
     (selB ? b("tudo", "Selecionar tudo") + b("mais", "+ Compassos") + b("menos", "− Compassos") : "") + (selB || notas ? b("inverter", "Inverter hastes") + b("transpor", "Transpor") : "") + (selB ? b("vozes", "Trocar vozes 1 e 2") : "") + (notas ? b("quialtera", "Quiáltera") : "") + (barraFixa ? b("desfazer", "Desfazer", P.pilha.length) + b("refazer", "Refazer", P.refeitos.length) : "") + b("fechar", "✕");
   c.hidden = false;
 }

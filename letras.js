@@ -29,7 +29,7 @@ const Letras = (() => {
     const zona = b => b.h > 8 || b.w > 7 ? 0 : b.cy > 4.7 && b.y0 > 3 && b.y1 < 17 ? 1 : b.cy < -.9 && b.y1 < .7 && b.y0 > -11 ? -1 : b.cy > 3 && b.y0 > 1 && b.y1 > 5 && b.y1 < 17 ? 2 : 0; // acima, a haste com colchete parece um f: la a letra nao pode encostar na pauta
     const l = ts.map(t => ({ t, b: R.caixa([t]) })).map(x => ({ ...x, z: zona(x.b) })), grupos = [], pega = (g, x) => { g.l.push(x); g.b = R.caixa(g.l.map(y => y.t)); if (Math.abs(x.z) !== 1) g.solto = true; };
     for (const x of l.filter(x => x.z).sort((a, b) => a.b.x0 - b.b.x0)) {
-      const g = grupos.find(g => g.z === Math.sign(x.z) && x.b.x0 < g.b.x1 + 1.3 && x.b.y0 < g.b.y1 + .6 && x.b.y1 > g.b.y0 - .6); if (g) pega(g, x); else grupos.push({ z: Math.sign(x.z), l: [x], b: x.b, solto: Math.abs(x.z) === 2 });
+      const g = grupos.find(g => g.z === Math.sign(x.z) && x.b.x0 < g.b.x1 + Math.max(1.3, .4 * Math.min(5, g.b.h)) && x.b.y0 < g.b.y1 + .6 && x.b.y1 > g.b.y0 - .6); if (g) pega(g, x); else grupos.push({ z: Math.sign(x.z), l: [x], b: x.b, solto: Math.abs(x.z) === 2 });
     }
     for (const x of l.filter(x => !x.z)) { const g = grupos.find(g => x.b.cx > g.b.x0 - .5 && x.b.cx < g.b.x1 + .8 && x.b.cy > g.b.y0 - .3 && x.b.cy < g.b.y1 + .3 && g.z > 0 && x.b.cy > 2 && x.b.h < 2.5 && x.b.w < 3.5); if (g) pega(g, x); } // o corte do f, ou o m, dentro da pauta
     const achadas = [], duvidas = [], usados = new Set();
