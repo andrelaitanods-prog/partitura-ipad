@@ -727,7 +727,8 @@ async function janelaInicio() {
   janela(`<h2>Partituras</h2><div class="op"><button class="forte" data-x="nova">Nova partitura</button><button data-x="abrir">Abrir arquivo do MuseScore</button></div>
     <p>No iPad, escolha o arquivo <b>.musicxml</b> na pasta “Partitura iPad” do Google Drive.</p>
     <h3>Neste aparelho</h3><div class="lista">${l.map(r => `<div><button class="nome" data-x="ir|${r.id}">${esc(r.titulo)} <small>${new Date(r.quando).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" })}</small></button><button data-x="apagar|${r.id}" aria-label="Apagar ${esc(r.titulo)}">Apagar</button></div>`).join("") || "<p>Nenhuma ainda.</p>"}</div>
-    <h3>Escrita à mão</h3><div class="op"><button data-x="ensinar">Ensinar minha letra</button><button data-x="ajuda">Como escrever</button><button data-x="diario">Enviar amostras da minha escrita</button></div><h3>Tamanho da pauta (muda quantos compassos cabem na linha)</h3><div class="op"><button data-x="tam|-10">Menor</button><button data-x="tam|10">Maior</button></div>${P ? '<div class="fim"><button data-x="fechar">Voltar</button></div>' : ""}`, {
+    <h3>Escrita à mão</h3><div class="op"><button data-x="ensinar">Ensinar minha letra</button><button data-x="ajuda">Como escrever</button><button data-x="diario">Enviar amostras da minha escrita</button></div><h3>Tamanho da pauta (muda quantos compassos cabem na linha)</h3><div class="op"><button data-x="tam|-10">Menor</button><button data-x="tam|10">Maior</button></div><h3>Aplicativo</h3><div class="op">${instalado ? "" : '<button data-x="instalar">Instalar</button>'}<button data-x="versao">Procurar atualização</button><button data-x="copia">Guardar cópia de tudo</button><button data-x="trazer">Trazer cópia</button></div><p><small>Versão ${VERSAO}. Atualiza sozinho com internet.</small></p>${P ? '<div class="fim"><button data-x="fechar">Voltar</button></div>' : ""}`, {
+    instalar: janelaInstalar, versao: () => procurarVersao(true), copia: guardarCopia, trazer: pedirCopia,
     nova: janelaNova, abrir: () => $("#arquivo").click(), ensinar: janelaEnsinar, ajuda: janelaAjuda, tam: d => { if (P) tamanho(+d); },
     diario: async () => { if (!diario.length) return avisar("Escreva alguma coisa primeiro."); const r = await Arquivos.enviar("minha-escrita.json", JSON.stringify({ exemplos: cfg.meus, diario })); if (r !== "cancelado") avisar("Amostras salvas. Elas servem para eu treinar o reconhecimento com a sua letra.", 4500); },
     ir: async id => { await guardarJa(); const r = await Arquivos.pegar(id); if (tentar(() => { abrir(r.xml, r); return 1; })) dlg.close(); },
@@ -847,4 +848,4 @@ async function comecar() {
   const u = localStorage.getItem("partitura-ultima"), r = u && await Arquivos.pegar(u).catch(() => null);
   if (r) tentar(() => abrir(r.xml, r)); if (!P) janelaInicio();
 }
-if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js");
+/* O registro do service worker e a troca de versao ficam em atualizar.js. */

@@ -8,6 +8,26 @@ const Leitor = (() => {
   const comp = t => { let L = 0; for (let i = 1; i < t.length; i++) L += Math.hypot(t[i].x - t[i - 1].x, t[i].y - t[i - 1].y); return L; };
   const reta = t => { const L = comp(t); return L ? Math.hypot(t[t.length - 1].x - t[0].x, t[t.length - 1].y - t[0].y) / L : 0; };
   function passoFixo(t, d = .12) { const r = [t[0]]; for (let i = 1; i < t.length; i++) { const a = t[i - 1], b = t[i], L = Math.hypot(b.x - a.x, b.y - a.y), n = Math.ceil(L / d); for (let k = 1; k <= n; k++) r.push({ x: a.x + (b.x - a.x) * k / n, y: a.y + (b.y - a.y) * k / n }); } return r; }
+  /** O Safari pode entregar pontos do Pencil repetidos ou fora de ordem: o desenho parece certo, mas o traco vai e volta.
+      Se seguir sempre o ponto mais proximo encurta muito o caminho, essa e a ordem verdadeira. */
+  function endireitar(t, jan = 16) {
+    if (t.length < 5) return t; const u = []; for (const p of t) if (!u.slice(-jan * 2).some(q => Math.abs(q.x - p.x) + Math.abs(q.y - p.y) < 1e-6)) u.push(p); // repetidos
+    if (u.length < 5) return u; const r = [], f = u.slice(0, jan); let i = f.length;
+    // o comeco e a ponta do primeiro lote, a que fica mais longe do resto do traco
+    let a = f[0]; const alvo = u[Math.min(u.length - 1, jan * 2)]; if (u.length > jan) for (const p of f) if (Math.hypot(p.x - alvo.x, p.y - alvo.y) > Math.hypot(a.x - alvo.x, a.y - alvo.y) * 1.02) a = p;
+    if (u.length <= jan) { let m = -1; for (const p of f) for (const q of f) { const d = Math.hypot(p.x - q.x, p.y - q.y); if (d > m) { m = d; a = f.indexOf(p) < f.indexOf(q) ? p : q; } } }
+    f.splice(f.indexOf(a), 1); r.push(a);
+    while (f.length) { if (i < u.length) f.push(u[i++]); let k = 0, d = 1e9; f.forEach((p, j) => { const e = Math.hypot(p.x - a.x, p.y - a.y); if (e < d) { d = e; k = j; } }); a = f.splice(k, 1)[0]; r.push(a); }
+    if (comp(t) < comp(r) * 1.45) return t;
+    // Uma cabeca rabiscada tambem vai e volta. So e desordem se o resultado virar uma linha lisa, sem saltos nem quinas.
+    const q = passoFixo(r, .12); let quinas = 0; for (let i = 2; i < q.length - 2; i++) { const ax = q[i].x - q[i - 2].x, ay = q[i].y - q[i - 2].y, bx = q[i + 2].x - q[i].x, by = q[i + 2].y - q[i].y; if (ax * bx + ay * by < .1 * Math.hypot(ax, ay) * Math.hypot(bx, by)) quinas++; }
+    const passos = r.slice(1).map((p, i) => Math.hypot(p.x - r[i].x, p.y - r[i].y)), m = [...passos].sort((x, y) => x - y)[passos.length >> 1];
+    return quinas > Math.max(2, q.length * .06) || Math.max(...passos) > Math.max(.45, m * 5) ? t : r;
+  }
+  /** Tira o tremor e o degrau dos pixels sem encolher as pontas. */
+  function alisar(t) {
+    if (t.length < 4) return t; const r = passoFixo(t, .06), n = 3; return r.map((p, i) => { const k = Math.min(n, i, r.length - 1 - i); let x = 0, y = 0; for (let j = i - k; j <= i + k; j++) { x += r[j].x; y += r[j].y; } return { x: x / (2 * k + 1), y: y / (2 * k + 1) }; }).filter((p, i, l) => i % 2 === 0 || i === l.length - 1);
+  }
   function inversoes(t) { let n = 0, s = 0, ref = t[0].x; for (const p of t) { const d = p.x - ref; if (Math.abs(d) < .35) continue; const k = Math.sign(d); if (s && k !== s) n++; s = k; ref = p.x; } return n; }
   /** Maior pedaco quase reto e vertical (ou horizontal, com deitado) do traco. */
   function trecho(t, deitado) {
@@ -114,7 +134,10 @@ const Leitor = (() => {
     const pecas = [], por = t => { if (t.length < 2 && g.ps.length > 1) return; const b = cx([t]); if (b.h > 2.1 || b.w > 3) return; const { p } = R.classificar([t]); pecas.push({ b, ph: p[C.cheia] + p[C.aberta] + p[C.ponto] + p[C.pausaBloco] * .6 }); };
     for (const p of g.ps) if (p !== dono) por(p.t);
     if (!h) { const b = cx(g.ps.map(p => p.t)); return { h: null, cs: [{ x: b.cx, y: b.cy }] }; }
-    for (const t of [dono.t.slice(0, h.i + 1), dono.t.slice(h.j)]) if (comp(t) > .45) por(t);
+    // A cabeca vai ate a quina onde o traco vira haste, nao so ate onde a haste ja esta reta.
+    const quina = (t, i, j) => { const a = t[0], z = t[j], L = Math.hypot(z.x - a.x, z.y - a.y) || 1; let c = i, m = -1; for (let k = i; k <= i + (j - i) * .35; k++) { const d = Math.abs((z.x - a.x) * (t[k].y - a.y) - (z.y - a.y) * (t[k].x - a.x)) / L; if (d > m + .02) { m = d; c = k; } } return t.slice(0, c + 1); };
+    const vira = [...dono.t].reverse(), nn = vira.length - 1;
+    for (const [t, c] of [[dono.t.slice(0, h.i + 1), () => quina(dono.t, h.i, h.j)], [dono.t.slice(h.j), () => quina(vira, nn - h.j, nn - h.i)]]) if (comp(t) > .3) { const q = c(); if (comp(q) > .45) por(q); }
     const nota = (q, cima) => { const y = cima ? h.y0 : h.y1, x = cima ? h.x0 : h.x1, d = Math.max(0, Math.abs(q.b.cy - y) - .5); if (d > 1.3) return 0; const lado = (cima ? q.b.cx - x : x - q.b.cx); return q.ph + .3 * Math.max(-1, Math.min(1, lado * 2)) - d * .35 + .05; };
     const melhor = cima => Math.max(0, ...pecas.map(q => nota(q, cima)));
     const ponta = g.ps.find(p => p.ponta)?.ponta, cima = ponta ? ponta === "baixo" : melhor(true) > melhor(false);
@@ -150,13 +173,13 @@ const Leitor = (() => {
   /** ctx: {notas: ja escritas, livre: seminimas ainda vagas no compasso} */
   function ler(tracos, ctx) {
     const cmds = [], velhas = ctx.notas || [], estranhos = [];
-    let ts = tracos.filter(t => t.length);
+    let ts = tracos.filter(t => t.length).map(t => { const r = endireitar(t); return r; });
     if (ts.length === 1) { const b = cx(ts); if (b.w < .4 && b.h < .4) { const a = velhas.find(n => Math.abs(n.x - b.cx) < .8 && (n.pausa || Math.abs(n.y - b.cy) < .55)); if (a) return { cmds: [{ tipo: "selecionar", id: a.id }], estranhos }; } }
     ts = ts.filter(t => { const b = cx([t]); if (b.w < 1.3 || inversoes(t) < 4) return true;
       const ids = velhas.filter(n => n.x > b.x0 - .3 && n.x < b.x1 + .3 && (n.pausa || (n.y > b.y0 - .7 && n.y < b.y1 + .7))).map(n => n.id); if (ids.length) cmds.push({ tipo: "apagar", ids }); return !ids.length; });
     const gp = grampos(ts); ts = ts.filter(t => !gp.usados.has(t));
     const fora = new Set(cmds.flatMap(c => c.ids || [])), antigas = velhas.filter(n => !fora.has(n.id));
-    const origem = new Map(ts.map(t => [passoFixo(t), t])), partes = acharBarras([...origem.keys()]), tres = partes.filter(p => !p.barra && !p.nivel && ehTres(p.t) && (p.b.cy < -1 || p.b.cy > 5 || partes.some(q => q.barra && p.b.cx > q.b.x0 && p.b.cx < q.b.x1 && Math.abs(q.b.cy - p.b.cy) < 2.6)));
+    const origem = new Map(ts.map(t => [passoFixo(alisar(t)), t])), partes = acharBarras([...origem.keys()]), tres = partes.filter(p => !p.barra && !p.nivel && ehTres(p.t) && (p.b.cy < -1 || p.b.cy > 5 || partes.some(q => q.barra && p.b.cx > q.b.x0 && p.b.cx < q.b.x1 && Math.abs(q.b.cy - p.b.cy) < 2.6)));
     const ps = partes.filter(p => !p.barra && !tres.includes(p)).sort((a, b) => a.b.x0 - b.b.x0), gs = agrupar(ps);
     const saida = [], soltas = [], acids = [], pontos = [], marcas = [], hastes = [];
     for (const g of gs) {
@@ -252,6 +275,6 @@ const Leitor = (() => {
       n.duvida = !!n.incerta || o.k > .7 || o.t !== base.get(n) || (l[1] && l[1][1] - l[0][1] < 1.2);
     }
   }
-  return { ler, cabecas, acharBarras, haste, inversoes, agrupar, passoFixo };
+  return { ler, endireitar, alisar, cabecas, acharBarras, haste, inversoes, agrupar, passoFixo };
 })();
 if (typeof module !== "undefined") module.exports = Leitor; if (typeof window !== "undefined") window.Leitor = Leitor;

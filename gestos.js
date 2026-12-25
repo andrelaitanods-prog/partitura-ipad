@@ -154,4 +154,3 @@ function quialteraDe(id) {
   const l = evs.slice(i0, i1 + 1); if (sel.length > 1) return mudou(() => P.virarQuialtera(sel)); if (l.length < 2 || l.some(e => P.ehVaga(e))) return avisar("Escreva as notas da quiáltera primeiro, ou circule-as com o laço."); mudou(() => P.virarQuialtera(l.map(e => e.els[0].getAttribute("id"))));
 }
 function usarCarimbo(id) { carimbo.fn(id); }
-comecar();

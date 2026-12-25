@@ -1,5 +1,15 @@
-// Guarda o app inteiro para abrir sem internet. facc53edc1 muda a cada build.
-const C = "partitura-facc53edc1", A = ["./", "LICENCAS.txt", "app.js", "arquivos.js", "estilo.css", "gestos.js", "icone-180.png", "icone-512.png", "icones.js", "index.html", "leitor.js", "manifest.webmanifest", "modelo.js", "pesos.js", "rede.js", "verovio.js"];
-self.addEventListener("install", e => e.waitUntil(caches.open(C).then(c => c.addAll(A.map(u => new Request(u, { cache: "reload" })))).then(() => self.skipWaiting())));
-self.addEventListener("activate", e => e.waitUntil(caches.keys().then(k => Promise.all(k.filter(x => x.startsWith("partitura-") && x !== C).map(x => caches.delete(x)))).then(() => self.clients.claim())));
-self.addEventListener("fetch", e => { if (e.request.method === "GET") e.respondWith(caches.open(C).then(c => c.match(e.request, { ignoreSearch: true })).then(r => r || fetch(e.request))); });
+// Guarda o app inteiro para abrir sem internet. 39501a0111 muda a cada build.
+const V = "39501a0111", C = "partitura-" + V, A = ["./", "LICENCAS.txt", "app.js", "arquivos.js", "atualizar.js", "estilo.css", "gestos.js", "icone-180.png", "icone-512.png", "icones.js", "index.html", "leitor.js", "manifest.webmanifest", "modelo.js", "pesos.js", "rede.js", "verovio.js"];
+// ?v= evita que a rede devolva um arquivo velho guardado no caminho e misture duas versoes.
+const baixar = c => Promise.all(A.map(async u => { const r = await fetch(u + "?v=" + V, { cache: "reload" }); if (!r.ok) throw new Error(u + " " + r.status); await c.put(u, r); }));
+self.addEventListener("install", e => e.waitUntil(caches.open(C).then(baixar).then(() => self.skipWaiting())));
+// Paginas novas trocam sozinhas na hora certa; as de antes de 25/12/2026 nao sabem, entao sao reabertas daqui.
+async function avisarPagina(p) {
+  const sabe = await new Promise(ok => { const m = new MessageChannel(); m.port1.onmessage = () => ok(true); setTimeout(() => ok(false), 2500); p.postMessage("versao-nova?", [m.port2]); });
+  if (!sabe) await p.navigate(p.url).catch(() => {});
+}
+self.addEventListener("activate", e => e.waitUntil((async () => {
+  const velhas = (await caches.keys()).filter(x => x.startsWith("partitura-") && x !== C); await Promise.all(velhas.map(x => caches.delete(x))); await self.clients.claim();
+  if (velhas.length) self.clients.matchAll({ type: "window" }).then(l => l.forEach(avisarPagina));
+})()));
+self.addEventListener("fetch", e => { if (e.request.method === "GET" && new URL(e.request.url).origin === location.origin) e.respondWith(caches.open(C).then(c => c.match(e.request, { ignoreSearch: true })).then(r => r || fetch(e.request))); });

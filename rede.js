@@ -28,16 +28,16 @@ const Rede = (() => {
     f[k + Math.min(5, ts.length) - 1] = 1;
     return f;
   }
-  let W = null, exemplos = [];
+  const REDES = []; let exemplos = []; // varias redes votam juntas; a primeira tambem compara com as correcoes da pessoa
   function carregar(p) { // {dims, dados: base64 de int8, escalas}
     const bin = typeof atob === "function" ? Uint8Array.from(atob(p.dados), c => c.charCodeAt(0)) : new Uint8Array(Buffer.from(p.dados, "base64")), q = new Int8Array(bin.buffer, bin.byteOffset, bin.length);
-    W = []; let o = 0;
+    const W = []; let o = 0;
     p.camadas.forEach(([a, b, s, vies]) => { const w = new Float32Array(a * b); for (let i = 0; i < w.length; i++) w[i] = q[o + i] * s; o += a * b; W.push({ a, b, w, v: Float32Array.from(vies) }); });
-    W.media = Float32Array.from(p.media); W.desvio = Float32Array.from(p.desvio);
+    W.media = Float32Array.from(p.media); W.desvio = Float32Array.from(p.desvio); REDES.push(W);
   }
   /** Devolve {p: probabilidade por classe, v: vetor da ultima camada}. */
-  function classificar(ts) {
-    let x = medidas(ts); for (let i = 0; i < DIM; i++) x[i] = (x[i] - W.media[i]) / W.desvio[i];
+  function votar(W, f) {
+    let x = new Float32Array(DIM); for (let i = 0; i < DIM; i++) x[i] = (f[i] - W.media[i]) / W.desvio[i];
     let v = null;
     W.forEach((c, n) => {
       const y = Float32Array.from(c.v);
@@ -47,6 +47,10 @@ const Rede = (() => {
     });
     let m = -1e9; for (const z of x) if (z > m) m = z; let s = 0; const p = new Float32Array(x.length);
     for (let i = 0; i < x.length; i++) s += p[i] = Math.exp(x[i] - m); for (let i = 0; i < x.length; i++) p[i] /= s;
+    return { p, v };
+  }
+  function classificar(ts) {
+    const f = medidas(ts), { p, v } = votar(REDES[0], f); for (let k = 1; k < REDES.length; k++) { const q = votar(REDES[k], f).p; for (let i = 0; i < p.length; i++) p[i] += q[i]; } for (let i = 0; i < p.length; i++) p[i] /= REDES.length;
     if (exemplos.length) { // o que a pessoa corrigiu pesa mais, quando o desenho e parecido
       const nv = Math.hypot(...v) || 1, voto = new Float32Array(p.length); let forca = 0;
       for (const e of exemplos) { let d = 0; for (let i = 0; i < v.length; i++) d += v[i] * e.v[i]; d /= nv * e.n; const w = Math.max(0, (d - .86) / .14); if (w > 0) { voto[e.c] += w * w; forca = Math.max(forca, w); } }
