@@ -48,7 +48,7 @@ function desenhar(l, aperto = 0) {
   }
   l.div.style.minHeight = ""; l.feita = true; l.geo = null;
   l.div.querySelectorAll("g.staff").forEach(st => st.querySelectorAll(":scope > g.layer").forEach((c, i, l) => { if (l.length > 1 && i) c.classList.add("voz" + Math.min(3, i)); }));
-  for (const id of P.auto) { const g = l.div.querySelector("#" + id); if (g?.classList.contains("rest")) g.classList.add("vaga"); }
+  for (const id of P.auto) { const g = l.div.querySelector("#" + id); if (g && (g.classList.contains("rest") || g.classList.contains("mRest"))) g.classList.add("vaga"); }
 }
 /** Refaz a folha inteira sem sair do lugar. */
 function remontar() { const x = area.scrollLeft, y = area.scrollTop; montar(); linhas.forEach(l => { if (!l.feita && l.div.offsetTop * z < y + area.clientHeight) desenhar(l); }); palco.style.height = folha.offsetHeight * z + "px"; area.scrollTop = y; area.scrollLeft = x; marcar(); }
@@ -465,7 +465,7 @@ function fimTraco(tipo) {
     } else if (mini && ativo.ref && Math.max(ativo.ref.topo - b.cy, b.cy - ativo.ref.topo - 4 * S) > 3 * S && !ativo.ts.some(q => { const k = Rede.caixa([q]); return Math.max(0, k.x0 - b.cx, b.cx - k.x1) + Math.max(0, k.y0 - b.cy, b.cy - k.y1) < 2.5 * S; })) { entender(false); return; } // toque fora: converte
     if (ativo) { const u = ativo.ts.at(-1), f = u?.at(-1); if (f && t[0].t - f.t < 55 && Math.hypot(t[0].x - f.x, t[0].y - f.y) < .35 * S) u.push(...t); else ativo.ts.push(t); ativo.ruim = false; } // traco que o aparelho partiu em dois
   }
-  pintar(); botaoPronto();
+  pintar(); botaoPronto(); esperarTinta();
 }
 area.addEventListener("pointerup", soltar); area.addEventListener("pointercancel", soltar);
 let canetaToque = false; const stylus = e => [...e.changedTouches].find(t => t.touchType === "stylus");
@@ -494,7 +494,7 @@ function entender(forcar, fica, voltas = 0) {
   if (!P) return; const lista = blocos.filter(b => b.ts.length && b.ref && (forcar || !b.ruim)); ativo = null;
   blocos = blocos.filter(b => b.ts.length); for (const b of lista) converter(b, forcar); if (!fica && voltas < 5 && lista.length && blocos.some(b => !lista.includes(b) && b.ts.length && b.ref && !b.ruim)) return entender(forcar, false, voltas + 1); pintar(); botaoPronto();
 }
-function converter(b, forcar) {
+function converter(b, forcar, soVer) { // soVer: so diz se a tinta inteira ja e uma formula ou bandeirolas a mais
   const z = pautaDe(b.p, b.s, b.m); if (!z) return;
   const { l, q } = z, g = geo(l), r = b.ref, conv = p => ({ x: (p.x - r.x0) / r.S, y: (p.y - r.topo) / r.S }), d = P.ler(b.p, b.m), notas = []; let ocupado = 0;
   for (const v of d.vozes.values()) for (const e of v.evs) if (!P.ehVaga(e)) for (const n of e.els) {
@@ -504,21 +504,25 @@ function converter(b, forcar) {
   }
   for (const e of eventos(b.p, b.m, b.s, vi).evs) if (!P.ehVaga(e)) ocupado += e.dur;
   // crescendo e diminuendo valem em qualquer lugar, tambem em compasso vazio ou passando de compasso
-  const crus = b.ts.map(t => { const c = t.map(conv), e = Leitor.endireitar(c); return [t, e, Leitor.grampos([c]).r.length ? c : e]; }), gp = Leitor.grampos(crus.map(c => c[2])), resto0 = crus.filter(c => !gp.usados.has(c[2]));
+  const crus = b.ts.map(t => { const c = t.map(conv), e = Leitor.endireitar(c); return [t, e, Leitor.grampos([c]).r.length ? c : e, c]; }), crua = new Map(crus.map(c => [c[3], c[1]])), acharF = l => { const f = b.semFormula ? null : Texto.formula(l.map(c => c[3]), { tratados: l.map(c => c[1]), nota: Math.min(99, ...notas.map(n => n.x)), larg: (r.x1 - r.x0) / r.S }); if (f) f.ts = f.ts.map(t => crua.get(t)); return f; };
+  let fm = acharF(crus); if (fm?.duvida) fm = null; const daF = new Set(fm?.ts || []), gp = Leitor.grampos(crus.filter(c => !daF.has(c[1])).map(c => c[2])), resto1 = crus.filter(c => !gp.usados.has(c[2])), bd = Leitor.bandeiras(resto1.filter(c => !daF.has(c[1])).map(c => c[1]), notas.filter(n => !n.pausa)), resto0 = resto1.filter(c => !bd.usados.has(c[1]));
   // formula de compasso no comeco, e textos fora da pauta (Allegro, nota = 80, cresc...)
-  const fm = Texto.formula(resto0.map(c => c[1]), Math.min(99, ...notas.map(n => n.x - .3))), lidos = new Set(fm ? fm.ts : []), textos = Texto.linhas(resto0.map(c => c[1]).filter(t => !lidos.has(t))).filter(o => o.bpm || !(w => w.achadas.length && !w.resto.length && !w.duvidas.length)(Letras.separar(o.ts)));
-  for (const o of textos) for (const t of [...o.ts, ...(o.incerto || [])]) lidos.add(t); let resto = resto0.filter(c => !lidos.has(c[1])).map(c => c[0]); const len = fm ? fm.b * 4 / fm.t : d.len / P.D;
+  fm = fm || acharF(resto0); if (fm && b.formula) fm = { ...fm, ...b.formula, duvida: false };
+  if (soVer) return !gp.r.length && (fm && !fm.duvida && fm.nota > .7 ? fm.ts.length === resto0.length : !fm && bd.r.length > 0 && !resto0.length);
+  if (fm?.duvida) { b.ruim = true; perguntarFormula(b, fm); return; }
+  const mf = fm?.proximo && b.m + 1 < P.total ? b.m + 1 : b.m, lidos = new Set(fm ? fm.ts : []), textos = Texto.linhas(resto0.map(c => c[1]).filter(t => !lidos.has(t))).filter(o => o.bpm || !(w => w.achadas.length && !w.resto.length && !w.duvidas.length)(Letras.separar(o.ts)));
+  for (const o of textos) for (const t of [...o.ts, ...(o.incerto || [])]) lidos.add(t); let resto = resto0.filter(c => !lidos.has(c[1])).map(c => c[0]); const len = fm && mf === b.m ? fm.b * 4 / fm.t : d.len / P.D;
   // o que nao era texto e esta alem da barra pertence ao compasso vizinho: vira tinta pendente de la
   const larg = (r.x1 - r.x0) / r.S, alem = resto.filter(t => { const k = Rede.caixa([t.map(conv)]); return k.x0 > larg + .3 && !(k.w > 3 && k.h < k.w * .5); });
   if (alem.length) { const vz = geo(l).pautas.filter(x => x.p === b.p && x.s === b.s).map(x => ({ x, ref: refDe(l, x) })), ja = resto.length === alem.length && !gp.r.length && !fm && !textos.length; for (const t of alem) { const k = Rede.caixa([t]), v = vz.find(v => k.cx >= v.ref.x0 && k.cx < v.ref.x1); if (!v || v.x.m === b.m) continue; let n = blocos.find(o => o.p === b.p && o.s === b.s && o.m === v.x.m); if (!n) blocos.push(n = { p: b.p, s: b.s, m: v.x.m, ts: [], ref: v.ref }); n.ts.push(t); resto = resto.filter(o => o !== t); b.ts = b.ts.filter(o => o !== t); } if (ja && !resto.length) { blocos = blocos.filter(x => x !== b); return; } }
   // arco que passa para outro compasso
   const arcos = [], ts = [], volta = new Map();
   for (const t of resto) { const c = t.map(conv), k = Rede.caixa([c]); volta.set(c, t); if (k.w > 3 && k.h < k.w * .5 && (k.x1 > larg + 1.2 || k.x0 < -1.2)) arcos.push(k); else ts.push(c); }
-  const res = ts.length ? Leitor.ler(ts, { notas, livre: Math.max(0, len - ocupado / P.D), simples: (fm ? fm.t : P.estado(b.p, b.m).tipo) <= 4 }) : { cmds: [], estranhos: [] };
+  const res = ts.length ? Leitor.ler(ts, { notas, livre: Math.max(0, len - ocupado / P.D), simples: (fm && mf === b.m ? fm.t : P.estado(b.p, b.m).tipo) <= 4 }) : { cmds: [], estranhos: [] };
   let ultimo = null, novos = [];
   const antes = P.pilha.length;
   const linhasAntes = fm || textos.some(o => o.andamento);
-  try { P.editar(() => { if (fm) P.formula(b.m, fm.b, fm.t); for (const o of textos) porTexto(b, o); [ultimo, novos] = aplicar({ q, cmds: res.cmds, notas }, forcar); for (const h of gp.r) { const de = tempoEm(b, h.x0), ate = tempoEm(b, h.x1, de); P.grampoEm(b.p, b.s, de, ate, h.sentido, h.y < 0); } }); }
+  try { P.editar(() => { if (fm) P.formula(mf, fm.b, fm.t); for (const x of bd.r) P.passo(x.ids, 1); for (const o of textos) porTexto(b, o); [ultimo, novos] = aplicar({ q, cmds: res.cmds, notas }, forcar); for (const h of gp.r) { const de = tempoEm(b, h.x0), ate = tempoEm(b, h.x1, de); P.grampoEm(b.p, b.s, de, ate, h.sentido, h.y < 0); } }); }
   catch (e) { b.ruim = true; avisar(e.message + " Corrija a tinta com a borracha, ou toque em “Converter mesmo assim”.", 5000); anotar(b, ts, res, "nao coube"); return; }
   blocos = blocos.filter(x => x !== b);
   const tr = P.pilha.at(-1); if (P.pilha.length > antes || (tr && tr !== mudou.u)) { mudou.u = tr; tr.tinta = { p: b.p, s: b.s, m: b.m, ts: b.ts, ref: b.ref }; atualizar(tocados(tr)); }
@@ -528,6 +532,17 @@ function converter(b, forcar) {
   const du = novos.filter(n => escritas.get(n.id)?.duvida).length;
   if (res.estranhos.length) avisar("Não entendi parte do desenho e deixei de fora. Desfazer traz a tinta de volta.", 4000); else if (du) avisar(du === 1 ? "Fiquei em dúvida na nota laranja. Toque nela para corrigir." : `Fiquei em dúvida em ${du} notas laranja. Toque nelas para corrigir.`, 3500);
   if (ultimo && P.nota(ultimo)) { entrada = false; selecionar(ultimo); sel = []; marcar(); }
+}
+/** Formula em que o app ficou na duvida: pergunta, sem mexer na tinta. */
+function perguntarFormula(b, fm) {
+  const o = folha.getBoundingClientRect(), k = Rede.caixa(fm.ts), r = b.ref, vai = f => { b.ruim = false; Object.assign(b, f); if (!blocos.includes(b)) blocos.push(b); entender(false); }, l = [...new Set([fm.b + "/" + fm.t, "4/4", "3/4", "2/4", "6/8", "9/8", "12/8", "3/8", "2/2", "5/4"])];
+  menu(o.left + (r.x0 + k.x1 * r.S) * z, o.top + (r.topo + 4.6 * r.S) * z, [...l.map(f => [`<b>${f}</b>`, () => vai({ formula: { b: +f.split("/")[0], t: +f.split("/")[1] } })]), ["São notas", () => vai({ semFormula: true })]], "Que fórmula é esta?"); $("#menu").classList.add("dins");
+}
+/** Pouco depois do ultimo traco: formula de compasso e bandeirola a mais valem na hora, sem esperar sair do compasso. */
+let esperaTinta = 0;
+function esperarTinta() {
+  clearTimeout(esperaTinta); const b = ativo; if (!b?.ref || !b.ts.length) return;
+  esperaTinta = setTimeout(() => { if (ativo === b && !atual && !riscados && idCaneta === null && b.ts.length && converter(b, false, true)) entender(false); }, 700);
 }
 /** Onde (compasso e tempo) cai o x da tinta. Com de, procura o fim de um sinal que comeca em de. */
 function tempoEm(b, X, de) {
@@ -651,6 +666,9 @@ function alvosBorracha() {
     l.div.querySelectorAll("g.rest").forEach(g => { if (!P.auto.has(g.id)) cx(g, { t: "nota", id: g.id }); });
     l.div.querySelectorAll("g.artic,g.dots").forEach(g => { const n = g.closest("g.note") || g.closest("g.chord")?.querySelector("g.note") || g.closest("g.rest"); if (n) cx(g, { t: g.classList.contains("dots") ? "pontos" : "artic", id: n.id }); });
     l.div.querySelectorAll("g.tupletNum").forEach(g => { const n = g.closest("g.tuplet")?.querySelector("g.note,g.rest"); if (n) cx(g, { t: "quialtera", id: n.id, sozinha: true }); });
+    l.div.querySelectorAll("g.flag").forEach(g => { const n = g.closest("g.note") || g.closest("g.chord")?.querySelector("g.note"); if (n) cx(g, { t: "haste", ids: [n.id], grupo: n }); });
+    l.div.querySelectorAll("g.beam > polygon").forEach(g => { const c = g.getBoundingClientRect(), x0 = (c.left - o.left) / z, x1 = (c.right - o.left) / z, dx = l.div.offsetLeft, S = geo(l).pautas[0].S, ids = [...geo(l).notas].filter(([id, n]) => n.hasteX !== undefined && n.hasteX + dx > x0 - .3 * S && n.hasteX + dx < x1 + .3 * S && g.parentNode.querySelector("#" + id)).map(a => a[0]); if (!ids.length) return;
+      const m = g.getScreenCTM(), q = [...g.points].map(p => p.matrixTransform(m)).map(p => ({ x: (p.x - o.left) / z, y: (p.y - o.top) / z })).sort((a, b) => a.x - b.x), a = { x: q[0].x, y: (q[0].y + q[1].y) / 2 }, b = { x: q[2].x, y: (q[2].y + q[3].y) / 2 }; cx(g, { t: "haste", ids, grupo: g.parentNode, pts: Array.from({ length: 40 }, (_, i) => ({ x: a.x + (b.x - a.x) * i / 39, y: a.y + (b.y - a.y) * i / 39 })) }); });
     l.div.querySelectorAll("g.fermata").forEach(g => cx(g, { t: "fermata" })); l.div.querySelectorAll("g.dynam").forEach(g => cx(g, { t: "dynamics" })); l.div.querySelectorAll("g.hairpin").forEach(g => cx(g, { t: "wedge" })); l.div.querySelectorAll("g.dir,g.tempo").forEach(g => cx(g, { t: "words" }));
     l.div.querySelectorAll("g.slur,g.tie").forEach(g => { const p = g.querySelector("path"); if (!p) return; const n = p.getTotalLength(), m = p.getScreenCTM(), pts = Array.from({ length: 40 }, (_, i) => { const q = p.getPointAtLength(n * i / 39).matrixTransform(m); return { x: (q.x - o.left) / z, y: (q.y - o.top) / z }; }); cx(g, { t: g.classList.contains("tie") ? "tie" : "slur", pts }); });
   }
@@ -659,17 +677,19 @@ function alvosBorracha() {
 function apagarEm(p) {
   riscados.p = p; const R = riscados.r;
   for (const b of blocos) { const n = b.ts.length; b.ts = b.ts.filter(t => !t.some((q, i) => { const a = t[i - 1] || q, L = Math.hypot(q.x - a.x, q.y - a.y), u = L ? Math.max(0, Math.min(1, ((p.x - a.x) * (q.x - a.x) + (p.y - a.y) * (q.y - a.y)) / L / L)) : 0; return Math.hypot(a.x + (q.x - a.x) * u - p.x, a.y + (q.y - a.y) * u - p.y) < R; })); if (b.ts.length !== n) { b.ruim = false; riscados.tinta = true; } }
-  for (const a of riscados.alvos) if (!riscados.sai.has(a) && (a.pts ? a.pts.some(q => Math.hypot(q.x - p.x, q.y - p.y) < R) : Math.hypot(Math.max(0, a.x0 - p.x, p.x - a.x1), Math.max(0, a.y0 - p.y, p.y - a.y1)) < R * .55)) { riscados.sai.add(a); a.g.classList.add("saindo"); }
+  for (const a of riscados.alvos) if (!riscados.sai.has(a) && !(a.t === "haste" && [...riscados.sai].some(x => x.grupo === a.grupo && x.ids.some(i => a.ids.includes(i)))) && (a.pts ? a.pts.some(q => Math.hypot(q.x - p.x, q.y - p.y) < R) : Math.hypot(Math.max(0, a.x0 - p.x, p.x - a.x1), Math.max(0, a.y0 - p.y, p.y - a.y1)) < R * .55)) { riscados.sai.add(a); a.g.classList.add("saindo"); }
   pintar();
 }
 function fimBorracha(r) {
   blocos = blocos.filter(b => b.ts.length); if (!blocos.includes(ativo)) ativo = null;
   const l = [...r.sai], notas = l.filter(a => a.t === "nota").map(a => a.id), outros = l.filter(a => a.t !== "nota" && !(a.id && notas.includes(a.id))); if (!l.length) { pintar(); botaoPronto(); return; }
+  if (outros.some(a => a.t === "haste") && notas.length) outros.splice(0, outros.length, ...outros.filter(a => a.t !== "haste" || !a.ids.some(i => notas.includes(i))));
   sel = [];
   // se a nota inteira foi apagada, os sinais dela vao junto; senao, sai so o sinal
   mudou(() => P.editar(() => {
     for (const a of outros) {
       if (a.t === "acid") P.mudarAltura([a.id], x => ({ ...x, alter: P.daArmadura(P.estado(P.achar(a.id).p, P.achar(a.id).m).fifths, x.grau) }));
+      else if (a.t === "haste") P.passo(a.ids, -1);
       else if (a.t === "quialtera") P.desfazerQuialtera(a.id);
       else if (a.t === "artic") P.limparArtic([a.id]);
       else if (a.t === "pontos") { const v = P.valorDe(a.id); if (v?.pontos) P.duracao(a.id, { tipo: v.tipo, pontos: 0 }); }

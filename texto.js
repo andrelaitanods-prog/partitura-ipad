@@ -21,14 +21,25 @@ const Texto = (() => {
   function palavra(ts, vocab) { const b = R.caixa(ts), memos = [ts.map(t => ({ g: t, x: R.caixa([t]).cx, ini: true })).sort((a, b) => a.x - b.x), pedacos(ts, b.h * .6)].map(L => ({ L, m: new Map() })); let r = { t: "", nota: 0, dif: 0 };
     for (const w of vocab) { const l = w.toLowerCase(); let v = 0; for (const { L, m } of memos) if (L.length < 45 && l.length <= L.length) v = Math.max(v, casar(L, m, L.length, l, pLetra)); if (l.length < 3) v *= .8; if (v > r.nota) r = { t: w, nota: v, dif: v - r.nota }; else r.dif = Math.min(r.dif, r.nota - v); } return r; }
   function numero(ts, lista) { const L = ts.map(t => ({ g: t, x: R.caixa([t]).cx, ini: true })).sort((a, b) => a.x - b.x), m = new Map(); let r = { n: 0, nota: 0 }; if (!L.length || L.length > 9) return r; for (const n of lista) { const s = String(n); if (s.length > L.length) continue; const v = casar(L, m, L.length, s, pNum); if (v > r.nota) r = { n, nota: v }; } return r; }
-  const BPM = Array.from({ length: 261 }, (_, i) => i + 20), CIMA = [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 15, 1], BAIXO = [4, 8, 2, 16];
-  /** Formula no comeco do compasso: um numero em cima do outro, dentro da pauta. limite = x da primeira nota ja escrita. */
-  function formula(ts, limite = 99) {
-    if (!W) return null; const l = ts.map(t => ({ t, b: R.caixa([t]) })).filter(x => x.b.y0 > -1.3 && x.b.y1 < 5.4 && x.b.w < 4 && x.b.h < 4.2).sort((a, b) => a.b.x0 - b.b.x0); if (l.length < 2) return null;
-    const g = [l[0]]; let x1 = l[0].b.x1; for (const x of l.slice(1)) { if (x.b.x0 > x1 + .45 || g.length > 7) break; g.push(x); x1 = Math.max(x1, x.b.x1); } const b = R.caixa(g.map(x => x.t)); if (b.w > 3.8 || b.h < 1.9 || b.x1 > limite || g.length < 2) return null;
-    let melhor = null; for (const corte of [1.6, 2, 2.4]) { const c = g.filter(x => x.b.cy < corte), d = g.filter(x => x.b.cy >= corte); if (!c.length || !d.length) continue; const C = R.caixa(c.map(x => x.t)), D = R.caixa(d.map(x => x.t)); if (C.h < .65 || D.h < .65 || C.y1 > D.cy || D.y0 < C.cy || Math.abs(C.cx - D.cx) > 1.1) continue;
-      const u = numero(c.map(x => x.t), CIMA), v = numero(d.map(x => x.t), BAIXO), nota = Math.sqrt(u.nota * v.nota); if (Math.min(u.nota, v.nota) > .45 && nota > .6 && (!melhor || nota > melhor.nota)) melhor = { b: u.n, t: v.n, nota, ts: g.map(x => x.t) }; }
-    return melhor; }
+  const BPM = Array.from({ length: 261 }, (_, i) => i + 20), CIMA = [2, 3, 4, 5, 6, 7, 8, 9, 12], BAIXO = [4, 8, 2, 16];
+  /** Formula de compasso: um numero em cima do outro (com ou sem traco no meio) ou em linha, 3/4. Aceita qualquer tamanho, desde que cubra a pauta.
+      o: {tratados: os mesmos tracos ja endireitados, nota: x da primeira nota escrita, larg: largura do compasso}. Devolve {b, t, nota, ts, proximo, duvida}. */
+  function formula(ts, o = {}) { // com e sem o que esta todo fora da pauta (um Allegro logo acima, por exemplo)
+    if (!W) return null; const tr = o.tratados || ts, ix = ts.map((_, i) => i).filter(i => { const b = R.caixa([ts[i]]); return b.y1 > 0 && b.y0 < 4.2; }), a = formula1(ts, { ...o, tratados: tr }), b = ix.length < ts.length ? formula1(ix.map(i => ts[i]), { ...o, tratados: ix.map(i => tr[i]) }) : null;
+    return !a || (b && (b.nota > a.nota || (a.duvida && !b.duvida))) ? b : a; }
+  function formula1(ts, o) {
+    const { tratados, nota = 99, larg = 99 } = o, l = ts.map((t, i) => ({ t, u: tratados[i] || t, i, b: R.caixa([t]) })).filter(x => x.b.y0 > -6 && x.b.y1 < 10 && x.b.w < 8 && x.b.h < 9).sort((a, b) => a.b.x0 - b.b.x0); if (l.length < 2) return null;
+    const cx = g => R.caixa(g.map(x => x.t)), num = (g, lista) => { const a = numero(g.map(x => x.t), lista), b = tratados === ts ? a : numero(g.map(x => x.u), lista); return b.nota > a.nota ? b : a; }, grupos = [];
+    for (const x of l) { const g = grupos.at(-1); if (g && x.b.x0 < g.b.x1 + Math.max(.35, Math.min(1, g.b.h * .13))) { g.l.push(x); g.b = cx(g.l); } else grupos.push({ l: [x], b: x.b }); }
+    const lugar = b => b.x1 > larg - .2 && b.x0 > larg - 2.5 ? "proximo" : b.cx < nota + .8 && !grupos.some(g => g.b.x1 < b.x0 - .2 && g.b.cy > -.5 && g.b.cy < 4.5) ? "aqui" : null; let melhor = null;
+    const ver = (c, d, g, lug, min) => { const u = num(c, CIMA), v = num(d, BAIXO), n = Math.sqrt(u.nota * v.nota); if (u.n && v.n && (!melhor || n > melhor.nota)) melhor = { b: u.n, t: v.n, nota: n, ts: g.map(x => x.t), proximo: lug === "proximo", duvida: Math.min(u.nota, v.nota) < min || n < .55, pior: Math.min(u.nota, v.nota) }; };
+    for (const G of grupos) { const b = G.b, lug = lugar(b); if (!lug || G.l.length < 2 || G.l.length > 9 || b.h < 1.9 || b.h > 11 || b.w > b.h * 1.1 || b.cy < .2 || b.cy > 3.8) continue;
+      const q = [...G.l].sort((a, b) => a.b.cy - b.b.cy), meio = q.filter(x => x.b.h < x.b.w * .22 && x.b.w > b.w * .6 && Math.abs(x.b.cy - b.cy) < b.h * .16), base = [q, ...meio.map(m => q.filter(x => x !== m))];
+      for (const s of base) for (let k = 1; k < s.length; k++) { const c = s.slice(0, k), d = s.slice(k), C = cx(c), D = cx(d); if (C.h < b.h * .24 || D.h < b.h * .24 || C.y1 > D.y0 + b.h * .16 || C.cy > 2.6 || D.cy < 1.4 || Math.abs(C.cx - D.cx) > b.h * .32) continue; if (s === q && meio.some(m => m === c.at(-1) || m === d[0]) && base.length > 1 && s.length > 3 && !melhor) { /* o traco pode ser do 2 ou do 5: tenta tambem com ele */ } ver(c, d, G.l, lug, .4); } }
+    // em linha: numero, barra inclinada, numero
+    if (!melhor || melhor.duvida) for (const x of l) { const t = x.t, b = x.b, a = t[0], z = t.at(-1); if (b.h < 1.5 || b.w > b.h * 1.1 || b.w < b.h * .12 || (a.x - z.x) * (a.y - z.y) > 0 || Math.hypot(a.x - z.x, a.y - z.y) < .9 * Math.hypot(b.w, b.h)) continue;
+      const c = l.filter(y => y !== x && y.b.cx < b.cx && y.b.x0 > b.x0 - b.h * 1.2), d = l.filter(y => y !== x && y.b.cx > b.cx && y.b.x1 < b.x1 + b.h * 1.1); if (!c.length || !d.length || c.length > 5 || d.length > 5) continue; const g = [...c, x, ...d], B = cx(g), lug = lugar(B); if (!lug || B.cy < -.5 || B.cy > 4.5 || cx(c).h < b.h * .35 || cx(d).h < b.h * .35) continue; const antes = melhor; melhor = null; ver(c, d, g, lug, .6); if (antes && (!melhor || melhor.nota < antes.nota)) melhor = antes; }
+    return melhor && (!melhor.duvida || (melhor.pior > .2 && melhor.ts.length < 6)) ? melhor : null; }
   /** Texto fora da pauta. Devolve [{ts, x, acima, texto, bpm, unidade, ponto, andamento}] do que foi reconhecido com seguranca; incerto = parece texto mas nao foi lido. */
   function linhas(ts) {
     if (!W) return []; const r = [], fora = b => b.cy < -.7 && b.y1 < 1.2 && b.h < 6 ? -1 : b.cy > 5 && b.y0 > 3.4 && b.h < 6 ? 1 : 0, l = ts.map(t => ({ t, b: R.caixa([t]) }));

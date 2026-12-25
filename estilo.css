@@ -27,7 +27,7 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 3px s
 .linha g.duvida { fill: #d96a00; color: #d96a00; }
 .linha g.sel { fill: var(--sel); color: var(--sel); }
 .linha g.saindo { opacity: .2; }
-.linha g.vaga { opacity: .45; }
+.linha g.vaga { opacity: 0; } .linha g.vaga.sel { opacity: .4; } .linha polygon.saindo { opacity: .2; }
 #cursor { position: absolute; width: 2px; background: var(--sel); pointer-events: none; z-index: 2; }
 #cursor.v1 { background: #12813c; } #cursor.v2 { background: #c15c00; } #cursor.v3 { background: #a3247e; }
 #tocando { position: absolute; width: 3px; background: #e0592a; opacity: .75; pointer-events: none; z-index: 2; }

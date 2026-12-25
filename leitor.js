@@ -171,6 +171,23 @@ const Leitor = (() => {
     return { r, usados };
   }
 
+  /** Tracos escritos por cima das hastes que ja existem: cada um e uma barra ou bandeirola a mais. notas: com hasteX/hasteY. */
+  function bandeiras(tracos, notas) {
+    const hs = notas.filter(n => n.hasteX !== undefined && ["quarter", "eighth", "16th", "32nd"].includes(n.tipo)), r = [], usados = new Set(); if (!hs.length) return { r, usados };
+    for (const t of tracos) {
+      if (t.length < 2) continue; const b = cx([t]), diag = Math.hypot(b.w, b.h); let comp = 0; for (let i = 1; i < t.length; i++) comp += Math.hypot(t[i].x - t[i - 1].x, t[i].y - t[i - 1].y);
+      if (b.w < .4 || diag < .6 || comp > diag * 1.45 || b.h > 3.4) continue;
+      if (tracos.some(o => { if (o === t) return false; const k = cx([o]); return k.x1 > b.x0 - .5 && k.x0 < b.x1 + .5 && k.y1 > b.y0 - 1 && k.y0 < b.y1 + 1 && (k.h > 2 || (k.h > .5 && k.w > .5 && k.w < 2 && k.h < 1.6 && Math.hypot(o[0].x - o.at(-1).x, o[0].y - o.at(-1).y) < .5)); })) continue; // faz parte de uma nota nova
+      const yEm = x => { let m = t[0]; for (const p of t) if (Math.abs(p.x - x) < Math.abs(m.x - x)) m = p; return m; }, pega = n => { const q = yEm(n.hasteX), s = Math.sign(n.hasteY - n.y), ate = (n.hasteY - q.y) * s, cab = (q.y - n.y) * s; return Math.abs(q.x - n.hasteX) < .45 && ate > -.9 && cab > .75 && ate < 2.9; };
+      const l = hs.filter(n => n.hasteX > b.x0 - .45 && n.hasteX < b.x1 + .45), bons = l.filter(pega); if (!bons.length) continue;
+      const colunas = new Set(l.map(n => Math.round(n.hasteX * 4))), boas = new Set(bons.map(n => Math.round(n.hasteX * 4)));
+      if (colunas.size > 1 ? boas.size < colunas.size || b.h > Math.max(1.2, b.w * .7) : b.w > 2.6 || b.cx < bons[0].hasteX - .35) continue;
+      if (colunas.size === 1 && b.h < .65 && Math.abs(b.cx - bons[0].hasteX) < .3 && (bons[0].hasteY - b.cy) * Math.sign(bons[0].hasteY - bons[0].y) < .15) continue; // tenuto junto da ponta
+      const curva = Math.max(...t.map(p => { const a = t[0], z = t.at(-1), c = Math.hypot(z.x - a.x, z.y - a.y) || 1; return Math.abs((z.x - a.x) * (a.y - p.y) - (a.x - p.x) * (z.y - a.y)) / c; })); if (colunas.size > 1 && curva > Math.max(.3, b.w * .09)) continue; // ligadura
+      usados.add(t); r.push({ ids: bons.map(n => n.id) });
+    }
+    return { r, usados };
+  }
   /** ctx: {notas: ja escritas, livre: seminimas ainda vagas no compasso} */
   function ler(tracos, ctx) {
     const cmds = [], velhas = ctx.notas || [], estranhos = [];
@@ -283,6 +300,6 @@ const Leitor = (() => {
       n.duvida = !!n.incerta || o.k > .7 || o.t !== base.get(n) || (l[1] && l[1][1] - l[0][1] < 1.2);
     }
   }
-  return { ler, grampos, endireitar, alisar, cabecas, acharBarras, haste, inversoes, agrupar, passoFixo };
+  return { ler, grampos, bandeiras, endireitar, alisar, cabecas, acharBarras, haste, inversoes, agrupar, passoFixo };
 })();
 if (typeof module !== "undefined") module.exports = Leitor; if (typeof window !== "undefined") window.Leitor = Leitor;

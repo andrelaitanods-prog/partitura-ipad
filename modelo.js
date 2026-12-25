@@ -36,6 +36,7 @@ class Partitura {
     this.indexar();
     this.normalizar();
     for (const n of this.doc.getElementsByTagName("note")) n.setAttribute("id", this.novoId());
+    for (const n of this.doc.getElementsByTagName("note")) { const x = [...n.childNodes].find(c => c.nodeType === 7 && c.target === "vaga"); if (x) { x.remove(); if (filho(n, "rest")) this.auto.add(n.getAttribute("id")); } }
     for (let p = 0; p < this.partes.length; p++) for (let m = 0; m < this.total; m++) this.acidentes(p, m, true);
   }
 
@@ -625,6 +626,28 @@ class Partitura {
       return r;
     });
   }
+  /** Traco a mais (d = 1) ou a menos (d = -1) na haste: colcheia <-> semicolcheia... As notas seguidas continuam seguidas. */
+  passo(ids, d) {
+    return this.editar(() => {
+      const N = ["quarter", "eighth", "16th", "32nd", "64th"], grupos = new Map(), k = d > 0 ? .5 : 2;
+      for (const id of ids) { const a = this.achar(id); if (!a || a.e.pausa) continue; const c = [a.p, a.m, a.k].join(); if (!grupos.has(c)) grupos.set(c, { p: a.p, m: a.m, k: a.k, ids: new Set() }); grupos.get(c).ids.add(id); }
+      for (const G of grupos.values()) {
+        const dados = this.ler(G.p, G.m), v = dados.vozes.get(G.k), l = v.evs.filter(e => e.els.some(n => G.ids.has(n.getAttribute("id")))).sort((a, b) => a.t - b.t), rs = []; v.k = G.k;
+        for (const e of l) { const i = N.indexOf(texto(e.els[0], "type")) + d; if (i - d < 0 || i < 0 || i >= N.length) throw new Error("Este valor não muda com mais ou menos um traço."); const u = rs.at(-1), z = u?.at(-1); if (z && !e.tup && !z.tup && Math.abs(z.t + z.dur - e.t) < 1) u.push(e); else rs.push([e]); }
+        if (d < 0 && l.some(e => e.tup)) throw new Error("Dentro da quiáltera, mude o valor pelo keypad.");
+        const novo = new Map();
+        for (const r of rs) { const t0 = r[0].t, fim = r.at(-1).t + r.at(-1).dur, f2 = t0 + (fim - t0) * k;
+          if (f2 > dados.len + 1 || v.evs.some(e => !r.includes(e) && !this.ehVaga(e) && e.t < f2 - 1 && e.t + e.dur > t0 + 1)) throw new Error("Não cabe: a nota ficaria mais longa que o espaço livre. Apague antes a seguinte.");
+          for (const e of r) novo.set(e, t0 + (e.t - t0) * k); }
+        this.tocar(G.p, G.m);
+        for (const o of dados.outros) { if (o.el.localName !== "direction" || +texto(o.el, "staff", 1) !== v.s) continue; const e = l.find(e => Math.abs(e.t - o.t) < 1); if (e) o.t = novo.get(e); }
+        for (const [e, t] of novo) { e.t = t; e.dur *= k; for (const n of e.els) { const y = filho(n, "type"); y.textContent = N[N.indexOf(y.textContent) + d]; filho(n, "duration").textContent = Math.round(e.dur); } }
+        v.evs = v.evs.filter(e => e.tup || !this.ehVaga(e));
+        this.acabar(G.p, G.m, dados, v); this.conferirLigaduras(G.p, G.m - 1, G.m + 1);
+      }
+      return [...ids];
+    });
+  }
   ligaduraValor(id) {
     return this.editar(() => {
       const a = this.achar(id); if (!a || a.e.pausa) return "Escolha uma nota.";
@@ -1054,7 +1077,7 @@ class Partitura {
   }
   exportar() {
     const d = this.doc.cloneNode(true);
-    for (const n of d.getElementsByTagName("note")) n.removeAttribute("id");
+    for (const n of d.getElementsByTagName("note")) { if (this.auto.has(n.getAttribute("id")) && filho(n, "rest")) n.append(d.createProcessingInstruction("vaga", "")); n.removeAttribute("id"); } // so este app le: pausa que ninguem escreveu
     const s = new XMLSerializer().serializeToString(d.documentElement);
     return '<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE score-partwise PUBLIC "-//Recordare//DTD MusicXML 4.0 Partwise//EN" "http://www.musicxml.org/dtds/partwise.dtd">\n' + s;
   }
@@ -1073,7 +1096,7 @@ class Partitura {
         if (m === 1) corpo += `<attributes><divisions>960</divisions><key><fifths>${f}</fifths></key><time><beats>${beats}</beats><beat-type>${tipo}</beat-type></time>${x.claves.length > 1 ? `<staves>${x.claves.length}</staves>` : ""}` +
           x.claves.map((c, s) => `<clef number="${s + 1}"><sign>${c[0]}</sign><line>${c[1]}</line>${c[2] ? `<clef-octave-change>${c[2]}</clef-octave-change>` : ""}</clef>`).join("") +
           (x.cromatico ? `<transpose>${x.diatonico !== undefined ? `<diatonic>${x.diatonico}</diatonic>` : ""}<chromatic>${x.cromatico % 12}</chromatic>${Math.trunc(x.cromatico / 12) ? `<octave-change>${Math.trunc(x.cromatico / 12)}</octave-change>` : ""}</transpose>` : "") + `</attributes>`;
-        x.claves.forEach((_, s) => { corpo += (s ? `<backup><duration>${len}</duration></backup>` : "") + `<note><rest measure="yes"/><duration>${len}</duration><voice>${s * 4 + 1}</voice><staff>${s + 1}</staff></note>`; });
+        x.claves.forEach((_, s) => { corpo += (s ? `<backup><duration>${len}</duration></backup>` : "") + `<note><rest measure="yes"/><duration>${len}</duration><voice>${s * 4 + 1}</voice><staff>${s + 1}</staff><?vaga?></note>`; });
         if (m === compassos) corpo += `<barline location="right"><bar-style>light-heavy</bar-style></barline>`;
         corpo += `</measure>`;
       }
