@@ -127,7 +127,7 @@ function janelaTranspor() {
 // ---------- tocar e segurar: menu ----------
 function fecharMenu() { $("#menu").hidden = true; }
 function menu(x, y, itens, titulo) {
-  const m = $("#menu"); m.innerHTML = (titulo ? `<b>${titulo}</b>` : "") + itens.map((i, k) => `<button data-i="${k}">${i[0]}</button>`).join(""); m.hidden = false; m.style.left = Math.max(6, Math.min(innerWidth - m.offsetWidth - 6, x - 20)) + "px"; m.style.top = Math.max(6, Math.min(innerHeight - m.offsetHeight - 6, y + 12)) + "px"; m.scrollTop = 0;
+  const m = $("#menu"); m.classList.remove("dins"); m.innerHTML = (titulo ? `<b>${titulo}</b>` : "") + itens.map((i, k) => `<button data-i="${k}">${i[0]}</button>`).join(""); m.hidden = false; m.style.left = Math.max(6, Math.min(innerWidth - m.offsetWidth - 6, x - 20)) + "px"; m.style.top = Math.max(6, Math.min(innerHeight - m.offsetHeight - 6, y + 12)) + "px"; m.scrollTop = 0;
   m.onclick = e => { const b = e.target.closest("button"); if (!b) return; fecharMenu(); itens[+b.dataset.i][1](); };
 }
 function pedir(titulo, campos, ok) { janela(`<h2>${titulo}</h2>${campos.map(([id, nome, v, tipo]) => `<label>${nome}<input type="${tipo || "text"}" id="${id}" value="${esc(v ?? "")}"></label>`).join("")}<div class="fim"><button data-x="fechar">Cancelar</button><button class="forte" data-x="ok">Aplicar</button></div>`, { ok: () => { const r = campos.map(c => $("#" + c[0]).value.trim()); dlg.close(); ok(...r); } }); }

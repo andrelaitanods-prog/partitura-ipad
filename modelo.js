@@ -801,8 +801,8 @@ class Partitura {
       const len = beats * 4 / tipo * this.D;
       let fim = m + 1; while (fim < this.total && !this.comp[0][fim].getElementsByTagName("time").length) fim++;
       const vazias = (p, i) => [...this.ler(p, i).vozes.values()].every(v => v.evs.every(e => e.pausa));
-      for (let p = 0; p < this.partes.length; p++) for (let i = m; i < fim; i++) if (!vazias(p, i) && Math.abs(this.ler(p, i).len - len) > 0.5)
-        throw new Error(`O compasso ${i + 1} já tem notas. A fórmula só muda em compassos vazios.`);
+      const ini = m === 0 && fim > 1 && this.ler(0, 0).len < this.nominal(0, 0) - 1 ? 1 : m; // anacruse fica como esta
+      for (let p = 0, r = false; p < this.partes.length && !r; p++) for (let i = ini; i < fim; i++) if (!vazias(p, i) && Math.abs(this.ler(p, i).len - len) > 0.5) { this.redividir(m, ini, fim, Math.round(len), beats, tipo); return; }
       this.partes.forEach((_, p) => {
         const t = this.el("time"); t.append(this.el("beats", beats), this.el("beat-type", tipo));
         this.mudarAtrib(p, m, t);
@@ -812,6 +812,48 @@ class Partitura {
           if (vazias(p, i)) { d.len = Math.round(len); d.outros.forEach(o => o.t = Math.min(o.t, d.len)); for (const [k, v] of d.vozes) { v.k = k; v.evs = []; v.tups = []; this.completar(p, i, d, v); } this.gravar(p, i, d); }
         }
       });
+    });
+  }
+  /** Troca a formula de compassos ja escritos: a musica corre pelas barras novas, com ligadura nas notas partidas (como no Sibelius). */
+  redividir(m, ini, fim, len, beats, tipo) {
+    const lens = []; for (let i = ini; i < fim; i++) lens.push(this.ler(0, i).len); const total = lens.reduce((a, b) => a + b, 0), n = Math.max(1, Math.ceil((total - 1) / len));
+    const partes = this.partes.map((_, p) => {
+      const vozes = new Map(), outros = [], base = []; let o = 0;
+      for (let i = ini; i < fim; i++) { const d = this.ler(p, i);
+        for (const [k, v] of d.vozes) { if (!base.some(x => x.s === v.s)) base.push({ k, s: v.s }); if (!vozes.has(k)) vozes.set(k, { s: v.s, evs: [], tups: [] }); const w = vozes.get(k); for (const g of v.tups) if (v.evs.some(e => e.tup === g && !this.ehVaga(e))) w.tups.push({ g, t0: g.t0 + o, t1: g.t1 + o }); for (const e of v.evs) if (!this.ehVaga(e)) w.evs.push({ ...e, t: e.t + o }); }
+        for (const x of d.outros) outros.push({ el: x.el, t: x.t + o, ini: o, fim: o + d.len }); o += lens[i - ini]; }
+      for (const v of vozes.values()) for (const g of v.tups) if (Math.floor((g.t0 + 1) / len) !== Math.floor((g.t1 - 1) / len)) throw new Error(`Uma quiáltera ficaria atravessada na barra nova. Desfaça a quiáltera perto do compasso ${ini + 1 + lens.findIndex((_, i) => lens.slice(0, i + 1).reduce((a, b) => a + b, 0) > g.t0 + 1)} e tente de novo.`);
+      return { vozes, outros, base };
+    });
+    this.tocarTudo(); const dif = n - (fim - ini); if (dif > 0) this.inserirCompassos(fim, dif); for (let i = 0; i < -dif; i++) this.tirarCompasso(fim - 1 - i);
+    const pinta = (e, x, dur, parte, ult) => e.els.map(o => { // um pedaco da nota: o primeiro guarda tudo, os outros so a altura
+      const nn = parte ? o.cloneNode(true) : o; if (parte) { nn.setAttribute("id", this.novoId()); for (const k of ["lyric", "notations", "tie", "beam", "accidental"]) filhos(nn, k).forEach(q => q.remove()); }
+      for (const k of ["type", "dot"]) filhos(nn, k).forEach(q => q.remove()); filho(nn, "duration").textContent = Math.round(dur); this.por(nn, this.el("type", x.tipo)); for (let i = 0; i < (x.pontos || 0); i++) this.por(nn, this.el("dot")); void ult; return nn; });
+    this.partes.forEach((_, p) => {
+      const { vozes, outros, base } = partes[p], d = Array.from({ length: n }, () => ({ outros: [], vozes: new Map(), len })), cai = t => Math.max(0, Math.min(n - 1, Math.floor((t + .5) / len)));
+      for (const o of outros) { const nome = o.el.localName, dir = nome === "barline" && o.el.getAttribute("location") !== "left", i = dir ? Math.max(0, Math.min(n - 1, Math.ceil((o.fim - .5) / len) - 1)) : cai(o.t); if (nome === "attributes") filhos(o.el, "time").forEach(x => x.remove()); if (nome === "attributes" && !o.el.children.length) continue;
+        const inicio = nome === "print" || nome === "barline" || (nome === "attributes" && (o.t <= o.ini + 1 && !filho(o.el, "clef") || filho(o.el, "divisions"))); d[i].outros.push({ el: o.el, t: dir ? len : inicio ? 0 : Math.min(len, o.t - i * len) }); }
+      for (let i = 0; i < n; i++) for (const b of base) d[i].vozes.set(b.k, { evs: [], tups: [], s: b.s, k: b.k });
+      for (const [k, v] of vozes) { const em = i => { if (!d[i].vozes.has(k)) d[i].vozes.set(k, { evs: [], tups: [], s: v.s, k }); return d[i].vozes.get(k); }, mapa = new Map();
+        for (const g of v.tups) { const i = cai(g.t0), x = { ...g.g, t0: g.t0 - i * len, t1: g.t1 - i * len }; mapa.set(g.g, x); em(i).tups.push(x); }
+        for (const e of v.evs) { const i = cai(e.t), t = e.t - i * len; if (t + e.dur <= len + .5 || e.tup) { em(i).evs.push({ ...e, t, tup: mapa.get(e.tup) }); continue; }
+          const segue = e.els.map(x => filhos(x, "tie").some(y => y.getAttribute("type") === "start")); let falta = e.dur, j = i, tt = t, ant = null, c = 0; if (!e.pausa) e.els.forEach(x => this.soltar(x, "start"));
+          while (falta > .5 && j < n) { const aqui = Math.min(falta, len - tt), um = this.simples(aqui); for (const x of um ? [{ ...um, dur: aqui }] : this.partir(tt, aqui)) { const els = pinta(e, x, x.dur, c++); em(j).evs.push({ t: tt, dur: x.dur, els, pausa: e.pausa, graces: c === 1 ? e.graces : [] }); if (ant && !e.pausa) ant.forEach((a, q) => this.ligar(a, els[q])); ant = els; tt += x.dur; } falta -= aqui; j++; tt = 0; }
+          if (!e.pausa) ant.forEach((x, q) => { if (segue[q]) { const a = this.el("tie"), b = this.el("tied"); a.setAttribute("type", "start"); b.setAttribute("type", "start"); this.por(x, a); this.notacoes(x).append(b); } }); } }
+      this.estados[p] = [];
+      d.forEach((x, i) => { this.gravar(p, ini + i, x); });
+      const t = this.el("time"); t.append(this.el("beats", beats), this.el("beat-type", tipo)); this.mudarAtrib(p, m, t);
+      for (let i = 0; i < n; i++) { const y = this.ler(p, ini + i); y.len = len; for (const [k, v] of d[i].vozes) { if (!y.vozes.has(k)) y.vozes.set(k, { evs: [], tups: [], s: v.s }); const w = y.vozes.get(k); w.k = k; w.tups = v.tups; w.evs = v.evs; } for (const [k, w] of y.vozes) { w.k = k; this.acabar(p, ini + i, y, w); } }
+      this.temOrfa = true; this.conferirLigaduras(p, m - 1, ini + n);
+    });
+  }
+  /** Crescendo ou diminuendo entre dois tempos quaisquer, {m, t}. O que ja havia no meio e trocado. */
+  grampoEm(p, s, de, ate, tipo, acima) {
+    this.editar(() => {
+      const w = o => o.el.localName === "direction" && +texto(o.el, "staff", 1) === s && o.el.getElementsByTagName("wedge")[0]; let tirar = 0;
+      for (let m = de.m; m < this.total; m++) { const d = this.ler(p, m), fora = new Set(); for (const o of d.outros) { const x = w(o); if (!x) continue; const para = x.getAttribute("type") === "stop", antes = m < ate.m || (m === ate.m && o.t < ate.t - 1); if (!para && antes && (m > de.m || o.t >= de.t - 1)) { fora.add(o); tirar++; } else if (para && tirar) { fora.add(o); tirar--; } } if (fora.size) { this.tocar(p, m); d.outros = d.outros.filter(o => !fora.has(o)); this.gravar(p, m, d); } if (m >= ate.m && !tirar) break; }
+      const por = ({ m, t }, tp) => { this.tocar(p, m); const d = this.ler(p, m), x = this.el("direction"), dt = this.el("direction-type"), y = this.el("wedge"), v = [...d.vozes].find(([, v]) => v.s === s); y.setAttribute("type", tp); y.setAttribute("number", "1"); x.setAttribute("placement", acima ? "above" : "below"); dt.append(y); x.append(dt, this.el("voice", v ? v[0] : 1), this.el("staff", s)); const o = { el: x, t: Math.round(t) }; if (tp === "stop") d.outros.unshift(o); else d.outros.push(o); this.gravar(p, m, d); };
+      por(de, tipo); por(ate, "stop");
     });
   }
   mudarClave(p, m, s, c) { this.editar(() => this.mudarAtrib(p, m, this.elClave(c, this.pautas.find(x => x.p === p).n > 1 ? s : 0))); }
@@ -967,13 +1009,16 @@ class Partitura {
       poe(m0, "left", "start"); poe(m1, "right", num === 1 ? "stop" : "discontinue");
     }));
   }
-  andamento(m, txt, bpm) {
+  ehAndamento(d) { return d.localName === "direction" && !!(d.getElementsByTagName("metronome").length || filho(d, "sound")?.hasAttribute("tempo")); }
+  andamentoDe(m) { const d = filhos(this.comp[0][m], "direction").find(d => this.ehAndamento(d)), me = d?.getElementsByTagName("metronome")[0]; return { txt: d?.getElementsByTagName("words")[0]?.textContent || "", bpm: me ? +texto(me, "per-minute") || 0 : 0, unidade: me ? texto(me, "beat-unit", "quarter") : "quarter", ponto: !!me && !!filho(me, "beat-unit-dot") }; }
+  andamento(m, txt, bpm, unidade = "quarter", ponto = false) {
     this.editar(() => {
-      this.tocar(0, m); const c = this.comp[0][m]; for (const d of filhos(c, "direction")) if (d.getElementsByTagName("metronome").length || filho(d, "sound")?.hasAttribute("tempo")) d.remove();
+      this.tocar(0, m); const c = this.comp[0][m]; for (const d of filhos(c, "direction")) if (this.ehAndamento(d)) d.remove();
       if (!txt && !bpm) return; const d = this.el("direction"); d.setAttribute("placement", "above");
       if (txt) { const t = this.el("direction-type"), w = this.el("words", txt); w.setAttribute("font-weight", "bold"); t.append(w); d.append(t); }
-      if (bpm) { const t = this.el("direction-type"), x = this.el("metronome"); x.append(this.el("beat-unit", "quarter"), this.el("per-minute", bpm)); t.append(x); d.append(t); }
-      d.append(this.el("staff", 1)); if (bpm) { const s = this.el("sound"); s.setAttribute("tempo", bpm); d.append(s); }
+      if (bpm) { const t = this.el("direction-type"), x = this.el("metronome"); x.append(this.el("beat-unit", unidade)); if (ponto) x.append(this.el("beat-unit-dot")); x.append(this.el("per-minute", bpm)); t.append(x); d.append(t); }
+      d.append(this.el("staff", 1)); const usual = { grave: 40, largo: 50, larghetto: 60, lento: 52, adagio: 70, adagietto: 74, andante: 90, andantino: 94, moderato: 110, allegretto: 114, allegro: 130, vivace: 160, vivo: 150, presto: 180, prestissimo: 200, maestoso: 88 }[(txt || "").toLowerCase().split(/[ ,]/)[0]], som = bpm ? bpm * ({ whole: 4, half: 2, eighth: .5, "16th": .25 }[unidade] || 1) * (ponto ? 1.5 : 1) : usual; // com som, o MuseScore entende como andamento
+      if (som) { const s = this.el("sound"); s.setAttribute("tempo", som); d.append(s); }
       const dados = this.ler(0, m); dados.outros.push({ el: d, t: 0 }); this.gravar(0, m, dados);
     });
   }

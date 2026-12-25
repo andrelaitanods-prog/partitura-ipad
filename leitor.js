@@ -160,13 +160,14 @@ const Leitor = (() => {
   /** Crescendo ou diminuendo: angulo aberto, num traco (ida e volta) ou em dois. */
   function grampos(ts) {
     const r = [], usados = new Set(), faz = (x0, x1, y, abre) => r.push({ x0, x1, y, sentido: abre ? "crescendo" : "diminuendo" });
-    for (const t of ts) { const b = cx([t]); if (b.w < 2.4 || b.h < .35 || b.h > b.w * .7 || (b.cy > -.9 && b.cy < 4.9)) continue;
+    const hastes = ts.map(t => [t, cx([t])]).filter(([, b]) => b.h > 1.5 && b.w < b.h), toca = (b, ...eu) => hastes.some(([t, h]) => !eu.includes(t) && h.x1 > b.x0 - .5 && h.x0 < b.x1 + .5 && h.y1 > b.y0 - .5 && h.y0 < b.y1 + .5); // barra de colcheia encosta em haste; crescendo nao
+    for (const t of ts) { const b = cx([t]); if (b.w < 1.9 || b.h < .3 || b.h > b.w * .85 || (b.cy > -.4 && b.cy < 4.4) || toca(b, t)) continue;
       const a = t[0], z = t[t.length - 1]; let k = 0; t.forEach((p, i) => { if (Math.hypot(p.x - (a.x + z.x) / 2, p.y - (a.y + z.y) / 2) > Math.hypot(t[k].x - (a.x + z.x) / 2, t[k].y - (a.y + z.y) / 2)) k = i; });
-      if (k < 3 || k > t.length - 4 || Math.abs(a.x - z.x) > b.w * .35 || Math.abs(a.y - z.y) < b.h * .55 || reta(t.slice(0, k + 1)) < .93 || reta(t.slice(k)) < .93) continue; usados.add(t); faz(b.x0, b.x1, b.cy, t[k].x < (a.x + z.x) / 2); }
-    const rs = ts.filter(t => { const b = cx([t]); return !usados.has(t) && b.w > 2.4 && b.h < b.w * .5 && (b.cy < -.9 || b.cy > 4.9) && reta(t) > .95; });
+      if (k < 3 || k > t.length - 4 || Math.abs(a.x - z.x) > b.w * .45 || Math.abs(a.y - z.y) < b.h * .45 || reta(t.slice(0, k + 1)) < .9 || reta(t.slice(k)) < .9) continue; usados.add(t); faz(b.x0, b.x1, b.cy, t[k].x < (a.x + z.x) / 2); }
+    const rs = ts.filter(t => { const b = cx([t]); return !usados.has(t) && b.w > 1.9 && b.h < b.w * .6 && (b.cy < -.4 || b.cy > 4.4) && reta(t) > .93; });
     for (let i = 0; i < rs.length; i++) for (let j = i + 1; j < rs.length; j++) { if (usados.has(rs[i]) || usados.has(rs[j])) continue;
       const o = t => t[0].x < t[t.length - 1].x ? [t[0], t[t.length - 1]] : [t[t.length - 1], t[0]], [a, b] = o(rs[i]), [c, d] = o(rs[j]), e = Math.hypot(a.x - c.x, a.y - c.y), f = Math.hypot(b.x - d.x, b.y - d.y);
-      if (Math.min(e, f) < .7 && Math.max(e, f) > .6 && Math.max(e, f) < 3.5 && Math.max(e, f) > Math.min(e, f) * 1.8) { usados.add(rs[i]); usados.add(rs[j]); faz(Math.min(a.x, c.x), Math.max(b.x, d.x), (a.y + d.y) / 2, e < f); } }
+      if (!toca(cx([rs[i], rs[j]]), rs[i], rs[j]) && Math.min(e, f) < 1.3 && Math.max(e, f) > .6 && Math.max(e, f) < 5 && Math.max(e, f) > Math.min(e, f) * 1.8) { usados.add(rs[i]); usados.add(rs[j]); faz(Math.min(a.x, c.x), Math.max(b.x, d.x), (a.y + d.y) / 2, e < f); } }
     return { r, usados };
   }
 
@@ -178,7 +179,7 @@ const Leitor = (() => {
     ts = ts.filter(t => { const b = cx([t]); if (b.w < 1.3 || inversoes(t) < 4) return true;
       const ids = velhas.filter(n => n.x > b.x0 - .3 && n.x < b.x1 + .3 && (n.pausa || (n.y > b.y0 - .7 && n.y < b.y1 + .7))).map(n => n.id); if (ids.length) cmds.push({ tipo: "apagar", ids }); return !ids.length; });
     const gp = grampos(ts); ts = ts.filter(t => !gp.usados.has(t));
-    const dn = typeof Letras !== "undefined" ? Letras.separar(ts) : { achadas: [], resto: ts }; ts = dn.resto;
+    const dn = typeof Letras !== "undefined" ? Letras.separar(ts) : { achadas: [], duvidas: [], resto: ts }; ts = dn.resto;
     const fora = new Set(cmds.flatMap(c => c.ids || [])), antigas = velhas.filter(n => !fora.has(n.id));
     const origem = new Map(ts.map(t => [passoFixo(alisar(t)), t])), partes = acharBarras([...origem.keys()]), tres = partes.filter(p => !p.barra && !p.nivel && ehTres(p.t) && (p.b.cy < -1 || p.b.cy > 5 || partes.some(q => q.barra && p.b.cx > q.b.x0 && p.b.cx < q.b.x1 && Math.abs(q.b.cy - p.b.cy) < 2.6)));
     const ps = partes.filter(p => !p.barra && !tres.includes(p)).sort((a, b) => a.b.x0 - b.b.x0), gs = agrupar(ps);
@@ -243,6 +244,9 @@ const Leitor = (() => {
       if (m) { const g = { tres: true, solto: true }; saida.slice(m.i, m.i + 3).forEach(x => x.grupo = g); } else estranhos.push(origem.get(p.o));
     }
     ritmo(saida, ctx.livre, ctx.simples !== false);
+    for (const d of dn.duvidas) cmds.push({ tipo: "qual", ...d });
+    const sobra = [...new Set(estranhos)].filter(t => t && (b => b.h > .9 && b.h < 8 && b.w < 6 && ((b.cy > 4.7 && b.y1 > 5.2) || b.cy < -.9))(cx([t]))); // letra que ninguem entendeu, fora da pauta: pergunta em vez de jogar fora
+    if (sobra.length) { const b = cx(sobra); if (b.w < 7) { cmds.push({ tipo: "qual", x: b.cx, y1: b.y1, acima: b.cy < 0, ts: sobra }); estranhos.splice(0, estranhos.length, ...estranhos.filter(t => !sobra.includes(t))); } }
     return { cmds: [...cmds.filter(c => c.tipo === "apagar"), ...saida, ...cmds.filter(c => c.tipo !== "apagar")], estranhos: [...new Set(estranhos)] };
   }
   /** Escolhe os valores: o conjunto mais provavel que feche o compasso, ou o que cabe nele.
@@ -279,6 +283,6 @@ const Leitor = (() => {
       n.duvida = !!n.incerta || o.k > .7 || o.t !== base.get(n) || (l[1] && l[1][1] - l[0][1] < 1.2);
     }
   }
-  return { ler, endireitar, alisar, cabecas, acharBarras, haste, inversoes, agrupar, passoFixo };
+  return { ler, grampos, endireitar, alisar, cabecas, acharBarras, haste, inversoes, agrupar, passoFixo };
 })();
 if (typeof module !== "undefined") module.exports = Leitor; if (typeof window !== "undefined") window.Leitor = Leitor;

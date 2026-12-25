@@ -2,8 +2,9 @@
 "use strict";
 const $ = s => document.querySelector(s);
 const area = $("#area"), folha = $("#folha"), tela = $("#tinta"), dlg = $("#dlg");
-const cfg = Object.assign({ escala: 75, dedo: false, keypad: true, faixa: true, numeros: "intervalos", meus: [] }, JSON.parse(localStorage.getItem("partitura-cfg") || "{}"));
+const cfg = Object.assign({ escala: 50, dedo: false, keypad: true, faixa: true, numeros: "intervalos", meus: [] }, JSON.parse(localStorage.getItem("partitura-cfg") || "{}"));
 if (!Array.isArray(cfg.meus)) cfg.meus = [];
+if (!cfg.densa) { cfg.densa = 1; cfg.escala = Math.min(cfg.escala, 50); } // desde 25/12/2026 cabe na linha o mesmo que no MuseScore; para escrever, aproxime com dois dedos
 let ferr = "lapis";
 const salvarCfg = () => localStorage.setItem("partitura-cfg", JSON.stringify(cfg));
 
@@ -19,10 +20,10 @@ const pautasVis = () => P.pautas.filter(x => visiveis.includes(x.p));
 function montar() {
   const larg = area.clientWidth - 28, S = 18 * cfg.escala / 100, vis = pautasVis();
   folha.replaceChildren();
-  const h = document.createElement("h1"); h.textContent = P.titulo; folha.append(h); autoresDaFolha();
+  cabecalho();
   linhas.forEach(l => obs.unobserve(l.div)); linhas = [];
-  const cabe = Math.max(8, larg / S - 14); let a = 0, soma = 0;
-  const peso = m => Math.max(21, ...visiveis.map(p => Math.max(0, ...[...P.ler(p, m).vozes.values()].map(v => v.evs.length)) * 3.6 + 3));
+  const cabe = Math.max(8, larg / S - 11); let a = 0, soma = 0;
+  const peso = m => Math.max(14, ...visiveis.map(p => { const n = Math.max(0, ...[...P.ler(p, m).vozes.values()].map(v => v.evs.length)); return Math.min(n, 8) * 2.5 + Math.max(0, n - 8) * 1.8 + 2; }));
   const fechar = b => {
     const div = document.createElement("div"); div.className = "linha"; div.style.minHeight = vis.length * S * 9 + "px";
     const l = { a, b, div, geo: null, feita: false }; div._l = l; linhas.push(l); folha.append(div); a = b;
@@ -35,12 +36,16 @@ function montar() {
 }
 const obs = new IntersectionObserver(es => { for (const e of es) if (e.isIntersecting && !e.target._l.feita) { desenhar(e.target._l); marcar(); } }, { root: area, rootMargin: "500px" });
 
-function desenhar(l) {
-  const larg = area.clientWidth - 28;
+function desenhar(l, aperto = 0) {
+  const larg = area.clientWidth - 28, [lin, nlin] = [[.3, .55], [.2, .5], [.1, .45], [.04, .4]][aperto];
   vrv.setOptions({ breaks: "auto", pageWidth: Math.max(100, larg * 100 / cfg.escala), pageHeight: 60000, adjustPageHeight: true, minLastJustification: 0, header: "none", footer: "none",
-    scale: cfg.escala, pageMarginTop: 60, pageMarginBottom: 60, pageMarginLeft: 10, pageMarginRight: 10, spacingLinear: 0.3, spacingNonLinear: 0.55, spacingStaff: 14, mnumInterval: 1, measureMinWidth: 30, svgRemoveXlink: true });
+    scale: cfg.escala, pageMarginTop: 60, pageMarginBottom: 60, pageMarginLeft: 10, pageMarginRight: 10, spacingLinear: lin, spacingNonLinear: nlin, spacingStaff: 14, mnumInterval: 1, measureMinWidth: 15, svgRemoveXlink: true });
   vrv.loadData(P.trecho(l.a, l.b, visiveis).replace(/<note\b[^>]*print-object="no"[^>]*>/g, t => t.replace(/ (print-object|color)="[^"]*"/g, "").replace("<note", '<note color="#aab0ba"')));
   l.div.innerHTML = vrv.renderToSVG(1);
+  if (l.div.querySelectorAll("g.system").length > 1) { // nao coube numa linha so: aperta e, em ultimo caso, passa compassos para uma linha nova
+    if (aperto < 3) return desenhar(l, aperto + 1);
+    if (l.b - l.a > 1) { const meio = Math.ceil((l.a + l.b) / 2), div = l.div.cloneNode(false), n = { a: meio, b: l.b, div, geo: null, feita: false }; div._l = n; l.b = meio; l.div.after(div); linhas.splice(linhas.indexOf(l) + 1, 0, n); obs.observe(div); return desenhar(l); }
+  }
   l.div.style.minHeight = ""; l.feita = true; l.geo = null;
   l.div.querySelectorAll("g.staff").forEach(st => st.querySelectorAll(":scope > g.layer").forEach((c, i, l) => { if (l.length > 1 && i) c.classList.add("voz" + Math.min(3, i)); }));
   for (const id of P.auto) { const g = l.div.querySelector("#" + id); if (g?.classList.contains("rest")) g.classList.add("vaga"); }
@@ -116,7 +121,7 @@ function marcar() {
       }
     }
   }
-  $("#titulo").textContent = P.titulo;
+  if ($("#titulo") !== document.activeElement) $("#titulo").value = P.titulo;
   document.querySelectorAll("[data-voz]").forEach(b => b.classList.toggle("on", +b.dataset.voz === vi));
   desenharKeypad(); comandos(); pintar();
 }
@@ -257,7 +262,7 @@ function apertar(t) {
     const base = edita ? P.valorDe(id) || { tipo: "whole", pontos: 0 } : armado;
     const novo = c.dur ? { tipo: c.dur, pontos: edita ? base.pontos : 0 } : { tipo: base.tipo, pontos: base.pontos === c.pontos ? 0 : c.pontos };
     armado = novo;
-    if (edita) { const r = mudou(() => P.duracao(id, novo)); if (r) { sel = [r.ids[0]]; cursor = posDaNota(sel[0]); } }
+    if (edita) { const es = escritas.get(id), pz = P.achar(id)?.e.pausa; if (c.dur && es?.duvida) aprender(id, (pz ? "r:" : "") + c.dur); const r = mudou(() => P.duracao(id, novo)); if (r) { if (es) escritas.set(r.ids[0], { ...es, duvida: false }); sel = [r.ids[0]]; cursor = posDaNota(sel[0]); } }
   } else if (c.acid !== undefined) { if (edita) { mudou(() => P.acidente(sel, c.acid)); const a = P.achar(id); if (a && !a.e.pausa) bip(P.altura(a.n), a.p, a.m); } else acidArm = acidArm === c.acid ? null : c.acid; }
   else if (c.artic) { const [g, n] = c.artic.split(":"); if (edita) mudou(() => P.articular(sel, g === "-" ? null : g, n)); else articArm.has(c.artic) ? articArm.delete(c.artic) : articArm.add(c.artic); }
   else if (c.pausa) { if (edita) apagarSel(); else if (cursor) { entrada = true; escrever(null); } }
@@ -393,7 +398,7 @@ for (const n of ["touchstart", "touchmove"]) area.addEventListener(n, e => { if 
 let idCaneta = null, temCaneta = false, arrasto = null, cortado = false;
 area.addEventListener("contextmenu", e => { e.preventDefault(); if (P && !e.target.closest("button")) { largarDedos(); menuEm(e.clientX, e.clientY); } });
 area.addEventListener("pointerdown", e => {
-  if (!P || e.target.closest("button") || e.button === 2) return; fecharMenu();
+  if (!P || e.target.closest("button,input") || e.button === 2) return; document.activeElement?.matches?.("#folha input,#titulo") && document.activeElement.blur(); fecharMenu();
   if (cfg.dedo && e.pointerType === "touch" && (idCaneta !== null || dedos.size)) { // segundo dedo: era pinca, nao escrita
     if (idCaneta !== null && (atual || lacoPts || riscados)) { const p = atual?.at(-1) || lacoPts?.at(-1) || riscados.p, o = folha.getBoundingClientRect(); folha.querySelectorAll(".saindo").forEach(g => g.classList.remove("saindo")); if (atual && ativo && !ativo.ts.length) { blocos = blocos.filter(b => b !== ativo); ativo = null; } const id = idCaneta; atual = lacoPts = riscados = null; idCaneta = null; dedoDesce({ pointerId: id, clientX: p.x * z + o.left, clientY: p.y * z + o.top, pointerType: "touch" }); }
     dedoDesce(e); pintar(); return;
@@ -403,7 +408,7 @@ area.addEventListener("pointerdown", e => {
   if (e.pointerType !== "touch") e.preventDefault();
   fecharOpcoes(); idCaneta = e.pointerId; cortado = false; try { area.setPointerCapture(e.pointerId); } catch { /* evento simulado */ }
   const p = ponto(e), h = alcaEm(e.clientX, e.clientY); if (h) { arrasto = { alca: h }; return; }
-  if (ferr === "borracha") { riscados = { alvos: alvosBorracha(), sai: new Set(), p, r: Math.max(8 / z, Math.min(.6 * 18 * cfg.escala / 100, 16 / z)) }; apagarEm(p); return; }
+  if (ferr === "borracha") { riscados = { alvos: alvosBorracha(), sai: new Set(), p, ini: p, r: Math.max(8 / z, Math.min(.6 * 18 * cfg.escala / 100, 16 / z)) }; apagarEm(p); return; }
   const n = sel.length && !tintaAberta() && notaEm(p.x, p.y, .9, .7); if (n && sel.includes(n)) { arrasto = { y: p.y, S: alvo(p.x, p.y).q.S, d: 0, id: n }; return; } // arrastar o que esta escolhido
   if (ferr === "laco") { lacoPts = [p]; selB = null; pintar(); return; }
   const antes = blocos.length && ativo; escolherBloco(p); atual = [p]; atual.saiu = !!antes && antes !== ativo; if (selB) { selB = null; comandos(); } pintar();
@@ -416,7 +421,9 @@ function escolherBloco(p) {
   if (ativo?.ref) { // continua no mesmo compasso enquanto estiver perto dele
     const r = ativo.ref, S = r.S, dy = Math.max(0, r.topo - p.y, p.y - r.topo - 4 * S), a = alvo(p.x, p.y), outra = a && (a.q.p !== ativo.p || a.q.s !== ativo.s);
     if (p.x > r.x0 - .6 * S && p.x < r.x1 + .5 * S && dy < (outra ? 4 : 9) * S) return;
-    entender(false);
+    const lado = p.y < r.topo - .9 * S ? -1 : p.y > r.topo + 4.9 * S ? 1 : 0; // texto fora da pauta pode passar por cima da barra
+    if (lado && !outra && dy < 9 * S && ativo.ts.some(t => { const k = Rede.caixa([t]); return (lado < 0 ? k.cy < r.topo - .3 * S : k.cy > r.topo + 4.3 * S) && p.x > k.x0 - S && p.x < k.x1 + 4 * S && Math.abs(p.y - k.cy) < 4 * S; })) return;
+    entender(false, true);
   }
   const a = alvo(p.x, p.y); if (!a || p.y < a.oy + a.q.topo - 11 * a.q.S || p.y > a.oy + a.q.topo + 15 * a.q.S) return;
   ativo = blocos.find(b => b.p === a.q.p && b.s === a.q.s && b.m === a.q.m);
@@ -434,12 +441,21 @@ const soltar = e => {
   if (e.type === "pointercancel" && atual && canetaToque) { cortado = true; return; } // o Safari largou o ponteiro, mas o Pencil segue na tela: continua pelos eventos de toque
   fimTraco(e.pointerType);
 };
+/** Dois toques rapidos com a ponta do Pencil, no mesmo lugar: troca entre lapis e borracha. */
+const ferramenta = f => { ferr = f; if (P) { if (ferr === "laco") entender(false); marcar(); } };
+let ultPonta = null;
+function toqueDuplo(p, t) {
+  const S = 18 * cfg.escala / 100, u = ultPonta, agora = performance.now(); ultPonta = { x: p.x, y: p.y, q: agora, t }; if (!u || agora - u.q > 420 || Math.hypot(u.x - p.x, u.y - p.y) > Math.max(.7 * S, 9 / z)) return false;
+  ultPonta = null; for (const b of blocos) b.ts = b.ts.filter(x => x !== u.t); blocos = blocos.filter(b => b.ts.length); if (!blocos.includes(ativo)) ativo = null; fecharOpcoes(); sel = [];
+  ferramenta(ferr === "borracha" ? "lapis" : "borracha"); avisar(ferr === "borracha" ? "Borracha. Dois toques voltam ao lápis." : "Lápis.", 1500); pintar(); botaoPronto(); return true;
+}
 function fimTraco(tipo) {
   idCaneta = null; cortado = false; if (tipo !== "mouse") ultCaneta = performance.now();
   if (arrasto) { const a = arrasto; arrasto = null; if (a.alca) { marcar(); return; } if (a.d) { mudou(() => P.mover(sel, a.d)); const x = P.achar(a.id); if (x) bip(P.altura(x.n), x.p, x.m); marcar(); } else abrirOpcoes(a.id); return; }
-  if (riscados) { const r = riscados; riscados = null; fimBorracha(r); } else if (lacoPts) { const l = lacoPts; lacoPts = null; fimLaco(l); }
+  if (riscados) { const r = riscados; riscados = null; const leve = !r.sai.size && Math.hypot(r.p.x - r.ini.x, r.p.y - r.ini.y) < 8 / z; fimBorracha(r); if (leve && tipo === "pen") toqueDuplo(r.p); else ultPonta = null; } else if (lacoPts) { const l = lacoPts; lacoPts = null; fimLaco(l); }
   else if (atual) {
     const t = atual; atual = null; const b = Rede.caixa([t]), S = ativo?.ref?.S || 13, mini = b.w < Math.max(3 / z, .22 * S) && b.h < Math.max(3 / z, .22 * S);
+    if (!mini) ultPonta = null; else if (tipo === "pen" && !carimbo && !colando && toqueDuplo({ x: b.cx, y: b.cy }, t)) return;
     if (mini && !ativo?.ts.length) { // toque do Pencil sem tinta aberta
       const novo = ativo; blocos = blocos.filter(x => x !== novo); ativo = null; pintar(); botaoPronto(); const a = alvo(b.cx, b.cy);
       if (carimbo) { const id = a && notaPerto(a); if (id) usarCarimbo(id); return; } if (colando && clip) { tocarFolha({ x: b.cx, y: b.cy }); colar(); return; }
@@ -474,9 +490,9 @@ function tocarFolha(p, somar) {
 
 // ---------- da tinta para as notas ----------
 /** Converte os blocos pendentes. Com forcar, aplica tambem o que passou do compasso, ate onde couber. */
-function entender(forcar) {
+function entender(forcar, fica, voltas = 0) {
   if (!P) return; const lista = blocos.filter(b => b.ts.length && b.ref && (forcar || !b.ruim)); ativo = null;
-  blocos = blocos.filter(b => b.ts.length); for (const b of lista) converter(b, forcar); pintar(); botaoPronto();
+  blocos = blocos.filter(b => b.ts.length); for (const b of lista) converter(b, forcar); if (!fica && voltas < 5 && lista.length && blocos.some(b => !lista.includes(b) && b.ts.length && b.ref && !b.ruim)) return entender(forcar, false, voltas + 1); pintar(); botaoPronto();
 }
 function converter(b, forcar) {
   const z = pautaDe(b.p, b.s, b.m); if (!z) return;
@@ -487,22 +503,53 @@ function converter(b, forcar) {
     notas.push({ id, x: X(w.x), y: Y(w.y), x0: X(w.x0), x1: X(w.x1), pausa: w.pausa, tipo: texto(n, "type"), hasteX: w.hasteX === undefined ? undefined : X(w.hasteX), hasteY: w.hasteY === undefined ? undefined : Y(w.hasteY) });
   }
   for (const e of eventos(b.p, b.m, b.s, vi).evs) if (!P.ehVaga(e)) ocupado += e.dur;
+  // crescendo e diminuendo valem em qualquer lugar, tambem em compasso vazio ou passando de compasso
+  const crus = b.ts.map(t => { const c = t.map(conv), e = Leitor.endireitar(c); return [t, e, Leitor.grampos([c]).r.length ? c : e]; }), gp = Leitor.grampos(crus.map(c => c[2])), resto0 = crus.filter(c => !gp.usados.has(c[2]));
+  // formula de compasso no comeco, e textos fora da pauta (Allegro, nota = 80, cresc...)
+  const fm = Texto.formula(resto0.map(c => c[1]), Math.min(99, ...notas.map(n => n.x - .3))), lidos = new Set(fm ? fm.ts : []), textos = Texto.linhas(resto0.map(c => c[1]).filter(t => !lidos.has(t))).filter(o => o.bpm || !(w => w.achadas.length && !w.resto.length && !w.duvidas.length)(Letras.separar(o.ts)));
+  for (const o of textos) for (const t of [...o.ts, ...(o.incerto || [])]) lidos.add(t); let resto = resto0.filter(c => !lidos.has(c[1])).map(c => c[0]); const len = fm ? fm.b * 4 / fm.t : d.len / P.D;
+  // o que nao era texto e esta alem da barra pertence ao compasso vizinho: vira tinta pendente de la
+  const larg = (r.x1 - r.x0) / r.S, alem = resto.filter(t => { const k = Rede.caixa([t.map(conv)]); return k.x0 > larg + .3 && !(k.w > 3 && k.h < k.w * .5); });
+  if (alem.length) { const vz = geo(l).pautas.filter(x => x.p === b.p && x.s === b.s).map(x => ({ x, ref: refDe(l, x) })), ja = resto.length === alem.length && !gp.r.length && !fm && !textos.length; for (const t of alem) { const k = Rede.caixa([t]), v = vz.find(v => k.cx >= v.ref.x0 && k.cx < v.ref.x1); if (!v || v.x.m === b.m) continue; let n = blocos.find(o => o.p === b.p && o.s === b.s && o.m === v.x.m); if (!n) blocos.push(n = { p: b.p, s: b.s, m: v.x.m, ts: [], ref: v.ref }); n.ts.push(t); resto = resto.filter(o => o !== t); b.ts = b.ts.filter(o => o !== t); } if (ja && !resto.length) { blocos = blocos.filter(x => x !== b); return; } }
   // arco que passa para outro compasso
-  const arcos = [], larg = (r.x1 - r.x0) / r.S, ts = [], volta = new Map();
-  for (const t of b.ts) { const c = t.map(conv), k = Rede.caixa([c]); volta.set(c, t); if (k.w > 3 && k.h < k.w * .5 && (k.x1 > larg + 1.2 || k.x0 < -1.2)) arcos.push(k); else ts.push(c); }
-  const res = ts.length ? Leitor.ler(ts, { notas, livre: Math.max(0, d.len - ocupado) / P.D, simples: P.estado(b.p, b.m).tipo <= 4 }) : { cmds: [], estranhos: [] };
+  const arcos = [], ts = [], volta = new Map();
+  for (const t of resto) { const c = t.map(conv), k = Rede.caixa([c]); volta.set(c, t); if (k.w > 3 && k.h < k.w * .5 && (k.x1 > larg + 1.2 || k.x0 < -1.2)) arcos.push(k); else ts.push(c); }
+  const res = ts.length ? Leitor.ler(ts, { notas, livre: Math.max(0, len - ocupado / P.D), simples: (fm ? fm.t : P.estado(b.p, b.m).tipo) <= 4 }) : { cmds: [], estranhos: [] };
   let ultimo = null, novos = [];
   const antes = P.pilha.length;
-  try { P.editar(() => { [ultimo, novos] = aplicar({ q, cmds: res.cmds, notas }, forcar); }); }
+  const linhasAntes = fm || textos.some(o => o.andamento);
+  try { P.editar(() => { if (fm) P.formula(b.m, fm.b, fm.t); for (const o of textos) porTexto(b, o); [ultimo, novos] = aplicar({ q, cmds: res.cmds, notas }, forcar); for (const h of gp.r) { const de = tempoEm(b, h.x0), ate = tempoEm(b, h.x1, de); P.grampoEm(b.p, b.s, de, ate, h.sentido, h.y < 0); } }); }
   catch (e) { b.ruim = true; avisar(e.message + " Corrija a tinta com a borracha, ou toque em “Converter mesmo assim”.", 5000); anotar(b, ts, res, "nao coube"); return; }
   blocos = blocos.filter(x => x !== b);
   const tr = P.pilha.at(-1); if (P.pilha.length > antes || (tr && tr !== mudou.u)) { mudou.u = tr; tr.tinta = { p: b.p, s: b.s, m: b.m, ts: b.ts, ref: b.ref }; atualizar(tocados(tr)); }
-  anotar(b, ts, res, novos.map(n => n.id));
+  anotar(b, ts, res, novos.map(n => n.id)); const qual = res.cmds.find(c => c.tipo === "qual"); if (linhasAntes) remontar(); if (qual) perguntarDinamica(b, r, qual); const inc = textos.find(o => o.incerto); if (inc) pergunta("Não li o andamento", [["qt", "Texto antes de = " + inc.bpm, ""]], t => t && mudou(() => P.andamento(b.m, t, inc.bpm, inc.unidade, inc.ponto)));
   for (const k of arcos) ligarArco(b, k, novos);
   if (ligaPend && ligaPend.p === b.p && ligaPend.s === b.s && ligaPend.m === b.m && novos.length) { const pr = novos.find(n => n.nota); const de = ligaPend.de; ligaPend = null; if (pr) mudou(() => juntar2(de, pr.id)); }
   const du = novos.filter(n => escritas.get(n.id)?.duvida).length;
   if (res.estranhos.length) avisar("Não entendi parte do desenho e deixei de fora. Desfazer traz a tinta de volta.", 4000); else if (du) avisar(du === 1 ? "Fiquei em dúvida na nota laranja. Toque nela para corrigir." : `Fiquei em dúvida em ${du} notas laranja. Toque nelas para corrigir.`, 3500);
   if (ultimo && P.nota(ultimo)) { entrada = false; selecionar(ultimo); sel = []; marcar(); }
+}
+/** Onde (compasso e tempo) cai o x da tinta. Com de, procura o fim de um sinal que comeca em de. */
+function tempoEm(b, X, de) {
+  const { l } = pautaDe(b.p, b.s, b.m), g = geo(l), ox = l.div.offsetLeft, S = b.ref.S, x = b.ref.x0 + X * S - ox, qs = g.pautas.filter(q => q.p === b.p && q.s === b.s).sort((u, v) => u.x0 - v.x0), q = qs.find(q => x < q.x1 + (de ? .8 : -.8) * S) || qs.at(-1), m = q.m;
+  const { d, evs } = eventos(b.p, m, b.s, vi), e0 = P.estado(b.p, m), bat = Math.min(d.len, 4 / e0.tipo * P.D), arr = Math.max(0, Math.min(1, (x - q.x0) / (q.x1 - q.x0))) * d.len;
+  const px = e => { for (const n of e.els) { const w = g.notas.get(n.getAttribute("id")); if (w) return w.x; } const n = aplicar.xs && m === b.m && e.els.map(n => aplicar.xs.get(n.getAttribute("id"))).find(v => v !== undefined); return n === undefined || n === false || n === null ? null : b.ref.x0 - ox + n * S; };
+  const l2 = evs.filter(e => !P.ehVaga(e)).map(e => ({ e, x: px(e) })).filter(o => o.x !== null);
+  if (!de) { const o = l2.find(o => o.x > x - 1.4 * S); if (o) return { m, t: o.e.t }; const u = l2.at(-1), min = u ? u.e.t + u.e.dur : 0; return { m, t: Math.max(min >= d.len - 1 ? u.e.t : min, Math.min(d.len - bat, Math.round(arr / bat) * bat)) }; }
+  const u = l2.filter(o => o.x < x + S).at(-1); let t = u ? u.e.t + u.e.dur : 0; if (!u || l2.at(-1) === u) t = Math.max(t, Math.min(d.len, Math.round(arr / bat) * bat)); if (l2.length && l2.at(-1) !== u) t = Math.min(t || d.len, l2.find(o => o.x >= x + S).e.t);
+  if (m > de.m && t < 1) { const a = eventos(b.p, m - 1, b.s, vi).d.len; return m - 1 > de.m || a > de.t ? { m: m - 1, t: a } : { m, t: bat }; }
+  if (m < de.m || (m === de.m && t <= de.t + 1)) { const e = eventos(b.p, de.m, b.s, vi), f = e.evs.find(e => !P.ehVaga(e) && e.t + e.dur > de.t + 1); return { m: de.m, t: f ? f.t + f.dur : e.d.len }; } return { m, t };
+}
+/** Texto lido da tinta: andamento (vale para todos, no comeco do compasso) ou expressao na nota mais proxima. */
+function porTexto(b, o) {
+  if (o.andamento) { const v = P.andamentoDe(b.m); if (o.incerto) return P.andamento(b.m, v.txt, o.bpm, o.unidade, o.ponto); return P.andamento(b.m, o.texto || v.txt, o.bpm || v.bpm, o.bpm ? o.unidade : v.unidade, o.bpm ? o.ponto : v.ponto); }
+  const w = tempoEm(b, o.x), { evs } = eventos(b.p, w.m, b.s, vi), e = evs.filter(e => e.t <= w.t + 1).at(-1) || evs[0]; if (e) P.textoLivre(e.els[0].getAttribute("id"), o.texto, o.acima);
+}
+/** Letra fora da pauta que nao deu para ler: mostra as dinamicas; a escolhida fica como exemplo da letra do usuario. */
+function perguntarDinamica(b, r, c) {
+  const o = folha.getBoundingClientRect(), evs = eventos(b.p, b.m, b.s, vi).evs, g = geo(pautaDe(b.p, b.s, b.m).l), X = e => { const w = g.notas.get(e.els[0].getAttribute("id")); return w ? (w.x + pautaDe(b.p, b.s, b.m).l.div.offsetLeft - r.x0) / r.S : 0; };
+  const e = evs.reduce((a, e) => !a || Math.abs(X(e) - c.x) < Math.abs(X(a) - c.x) ? e : a, null), id = e?.els[0].getAttribute("id"); if (!id) return;
+  menu(o.left + (r.x0 + c.x * r.S) * z, o.top + (r.topo + (c.y1 + .6) * r.S) * z, [...["p", "mp", "mf", "f", "ff", "pp", "sf", "sfz", "fp", "ppp", "fff"].map(n => [`<i class="din">${n}</i>`, () => { mudou(() => P.dinamica(id, n, c.acima)); guardarExemplo(n, c.ts); }]), ["Outro texto…", () => pergunta("Texto", [["qt", "Escreva o texto", ""]], t => { if (!t) return; if (c.acima && Texto.ANDAM.some(a => t.toLowerCase().startsWith(a.toLowerCase()))) mudou(() => { const v = P.andamentoDe(b.m); P.andamento(b.m, t, v.bpm, v.unidade, v.ponto); }); else mudou(() => P.textoLivre(id, t, c.acima)); })], ["Nenhum", () => {}]], "O que está escrito?"); $("#menu").classList.add("dins");
 }
 function juntar2(a, b) { const x = P.achar(a), y = P.achar(b); if (!x || !y) return; const e = P.igual(x.n, y.n) && (x.m === y.m ? x.v.evs[x.v.evs.indexOf(x.e) + 1] === y.e || Math.abs(x.t + x.e.dur - y.t) < 1 : y.m === x.m + 1 && y.t < 1 && x.t + x.e.dur >= x.dados.len - 1) ? P.ligaduraValor(a) : P.ligaduraExpressao(a, b); if (e) avisar(e); }
 function ligarArco(b, k, novos) {
@@ -512,7 +559,7 @@ function ligarArco(b, k, novos) {
   else { const de = lista(b.m - 1).at(-1); if (de && aqui[0]) mudou(() => juntar2(de, aqui[0])); }
 }
 function aplicar({ q, cmds, notas }, forcar) {
-  const xs = new Map(notas.map(n => [n.id, n.x])), base = { p: q.p, s: q.s, vi, m: q.m }, novos = [], feitas = new Set(); let ult = null;
+  const xs = aplicar.xs = new Map(notas.map(n => [n.id, n.x])), base = { p: q.p, s: q.s, vi, m: q.m }, novos = [], feitas = new Set(); let ult = null;
   const altura = (c, t) => { const i = P.linhaBaixo(q.p, q.m, q.s, t) + Math.round((4 - c.y) * 2), grau = ((i % 7) + 7) % 7, oit = Math.floor(i / 7); return { grau, oit, alter: c.alter ?? P.alterEmVigor(q.p, q.m, q.s, t, grau, oit) }; };
   const alvoDe = x => x.id || x.nova?.id, livre = (evs, t0, t1) => !evs.some(e => !P.ehVaga(e) && e.t < t1 - 1 && e.t + e.dur > t0 + 1);
   for (const c of cmds) try {
@@ -583,12 +630,12 @@ function aprender(id, v) {
   // quem troca uma nota lida com certeza pode so ter mudado de ideia: nesse caso, aprende na segunda vez igual
   const k = e.cl + ">" + c, certo = e.cl !== c && !e.duvida && !(e.p && e.p[Rede.CLASSES.indexOf(c)] > .01);
   cfg.quase ||= {}; if (certo && !cfg.quase[k]) { cfg.quase[k] = 1; salvarCfg(); return; }
-  guardarExemplo(c, e.ts); diario.push({ correcao: c, era: e.cl, ts: enxuto(e.ts) }); salvarDiario();
+  guardarExemplo(c, e.ts); avisar(`Guardei na base da sua escrita (${cfg.meus.length} exemplos).`); diario.push({ correcao: c, era: e.cl, ts: enxuto(e.ts) }); salvarDiario();
 }
 const enxuto = ts => ts.map(t => t.filter((p, i) => i % 2 === 0 || i === t.length - 1).map(p => [+p.x.toFixed(2), +p.y.toFixed(2)]));
 function guardarExemplo(c, ts) {
   cfg.meus.push({ c, ts: ts.map(t => t.map(p => ({ x: +p.x.toFixed(2), y: +p.y.toFixed(2) }))) });
-  const iguais = cfg.meus.filter(x => x.c === c); if (iguais.length > 12) cfg.meus.splice(cfg.meus.indexOf(iguais[0]), 1);
+  const iguais = cfg.meus.filter(x => x.c === c); if (iguais.length > 40) cfg.meus.splice(cfg.meus.indexOf(iguais[0]), 1);
   salvarCfg(); (Rede.ensinar(cfg.meus), Letras.ensinar(cfg.meus));
 }
 let diario = []; try { diario = JSON.parse(localStorage.getItem("partitura-diario") || "[]"); } catch { /* vazio */ }
@@ -791,7 +838,7 @@ function janelaInserir() {
   });
 }
 function janelaAjuda() {
-  janela(`<h2>Como usar</h2><h3>Pencil</h3><ul><li><b>Escreva o compasso inteiro.</b> A pauta fica verde. Ela vira nota quando você escreve em outro compasso, toca fora com o Pencil ou toca em <b>Pronto</b>. Pode apoiar a mão.</li><li><b>Pauta laranja:</b> os tempos passaram do tamanho. Corrija a tinta e toque em Pronto.</li><li><b>Nota laranja:</b> fiquei em dúvida. Toque nela e escolha a certa.</li><li><b>Quiálteras:</b> junte as notas com a barra; se precisar, escreva um 3 em cima.</li><li><b>Dinâmicas:</b> escreva p, pp, mp, mf, f, ff, sf, sfz… abaixo ou acima da pauta, fora das linhas.</li><li><b>Crescendo e diminuendo:</b> desenhe abaixo da pauta.</li><li><b>Notas escolhidas (azuis):</b> arraste para cima ou para baixo.</li></ul>
+  janela(`<h2>Como usar</h2><h3>Pencil</h3><ul><li><b>Escreva o compasso inteiro.</b> A pauta fica verde. Ela vira nota quando você escreve em outro compasso, toca fora com o Pencil ou toca em <b>Pronto</b>. Pode apoiar a mão.</li><li><b>Pauta laranja:</b> os tempos passaram do tamanho. Corrija a tinta e toque em Pronto.</li><li><b>Nota laranja:</b> fiquei em dúvida. Toque nela e escolha a certa.</li><li><b>Quiálteras:</b> junte as notas com a barra; se precisar, escreva um 3 em cima.</li><li><b>Fórmula de compasso:</b> escreva um número sobre o outro no começo do compasso (3/4, 6/8…).</li><li><b>Andamento e textos:</b> escreva Allegro, ♩ = 80, dolce, rit… fora da pauta.</li><li><b>Borracha rápida:</b> dois toques com a ponta do Pencil no mesmo lugar; mais dois voltam ao lápis.</li><li><b>Dinâmicas:</b> escreva p, pp, mp, mf, f, ff, sf, sfz… abaixo ou acima da pauta, fora das linhas.</li><li><b>Crescendo e diminuendo:</b> desenhe abaixo da pauta.</li><li><b>Notas escolhidas (azuis):</b> arraste para cima ou para baixo.</li></ul>
     <h3>Dedos</h3><ul><li><b>Um dedo</b> move a página; <b>dois dedos</b> aproximam e afastam.</li><li><b>Toque num compasso</b> para escolher; puxe as bolinhas azuis para pegar mais. Embaixo aparecem copiar, colar, transpor e o resto.</li><li><b>Toque e segure</b> no compasso, na barra de compasso, numa nota, acima ou abaixo da pauta: abre o menu daquele lugar.</li><li><b>Três dedos:</b> para a esquerda desfaz, para a direita refaz, juntar copia, abrir cola.</li><li><b>Três toques na clave</b> escolhem a pauta inteira; <b>dois toques</b> fora dela desmarcam.</li></ul>
     <h3>Borracha e laço</h3><ul><li><b>Borracha:</b> toque ou passe sobre tinta, notas, acidentes, pontos, ligaduras, dinâmicas ou o número da quiáltera.</li><li><b>Laço:</b> circule notas para mover, copiar ou transpor.</li></ul>
     <h3>Com o teclado</h3><ul><li><b>N</b> começa, <b>A–G</b> escreve. O <b>teclado numérico</b> é o keypad do Sibelius; os <b>números de cima</b> põem intervalos (Shift: para baixo). Sem teclado numérico, troque em Arquivo → Números de cima.</li><li><b>Shift + letra</b> soma ao acorde; <b>R</b> repete; <b>↑ ↓</b> mudam a altura e <b>Ctrl + ↑ ↓</b> a oitava.</li><li><b>S</b> ligadura, <b>H</b> crescendo, <b>Shift + H</b> diminuendo, <b>Ctrl + 3</b> tercina, <b>Ctrl + E</b> expressão, <b>Ctrl + L</b> letra, <b>Ctrl + K</b> cifra, <b>Ctrl + T</b> texto, <b>K</b> armadura, <b>Q</b> clave, <b>T</b> fórmula, <b>I</b> instrumentos, <b>W</b> partes, <b>X</b> haste.</li></ul><div class="fim"><button data-x="volta">Voltar</button></div>`, { volta: janelaInicio });
@@ -836,7 +883,7 @@ $("#arquivo").onchange = async e => {
 const tamanho = d => { cfg.escala = Math.min(150, Math.max(35, cfg.escala + d)); salvarCfg(); remontar(); };
 const ACOES = { inicio: janelaInicio, desfazer: () => desfazer(), refazer: () => refazer(), tocar, pautas: janelaPautas, inserir: janelaInserir, enviar,
   mouse: () => { cfg.dedo = !cfg.dedo; salvarCfg(); marcar(); avisar(cfg.dedo ? "O dedo e o mouse agora escrevem." : "O dedo volta a rolar a página."); }, keypad: () => { cfg.keypad = !cfg.keypad; salvarCfg(); marcar(); } };
-$("#barra").addEventListener("click", e => { const b = e.target.closest("button"); if (!b) return; b.blur(); fecharOpcoes(); if (b.dataset.f) { ferr = b.dataset.f; if (P) { if (ferr === "laco") entender(false); marcar(); } return; } if (P && !["desfazer", "refazer", "keypad", "mouse"].includes(b.dataset.a)) entender(false); if (b.dataset.voz) { if (P) mudarVoz(+b.dataset.voz); } else if (P || b.dataset.a === "inicio") ACOES[b.dataset.a](); });
+$("#barra").addEventListener("click", e => { const b = e.target.closest("button"); if (!b) return; b.blur(); fecharOpcoes(); if (b.dataset.f) { ferramenta(b.dataset.f); return; } if (P && !["desfazer", "refazer", "keypad", "mouse"].includes(b.dataset.a)) entender(false); if (b.dataset.voz) { if (P) mudarVoz(+b.dataset.voz); } else if (P || b.dataset.a === "inicio") ACOES[b.dataset.a](); });
 let larguraAntes = 0;
 addEventListener("resize", () => { clearTimeout(ajustarTela.t); ajustarTela.t = setTimeout(() => { ajustarTela(); if (P && area.clientWidth !== larguraAntes) { larguraAntes = area.clientWidth; montar(); } }, 200); });
 document.addEventListener("visibilitychange", () => { if (document.hidden) guardarJa(); });
