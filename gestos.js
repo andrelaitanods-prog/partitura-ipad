@@ -75,8 +75,8 @@ function caixasSel(s) { const r = []; for (const l of linhas) { if (!l.feita || 
   const S = d[0].S; r.push({ x0: l.div.offsetLeft + Math.min(...d.map(x => x.x0)), x1: l.div.offsetLeft + Math.max(...d.map(x => x.x1)), y0: l.div.offsetTop + Math.min(...d.map(x => x.topo)) - S, y1: l.div.offsetTop + Math.max(...d.map(x => x.topo + 4 * x.S)) + S, S }); } return r; }
 function pintarSel(c) {
   if (!P) return; const p = (s, cor, borda) => caixasSel(s).forEach(b => { c.fillStyle = cor; c.fillRect(b.x0, b.y0, b.x1 - b.x0, b.y1 - b.y0); if (borda) { c.strokeStyle = borda; c.lineWidth = 1.5 / z; c.strokeRect(b.x0, b.y0, b.x1 - b.x0, b.y1 - b.y0); } });
-  if (clip?.onde) p(clip.onde, clip.cortado ? "#e0332a2b" : "#ffd40040"); if (!selB) return; p(selB, "#2b7de92b", "#1667d9");
-  const k = caixasSel(selB); if (k.length) for (const [x, y] of [[k[0].x0, k[0].y0], [k.at(-1).x1, k.at(-1).y1]]) { c.beginPath(); c.arc(x, y, 8 / z, 0, 7); c.fillStyle = "#1667d9"; c.fill(); c.strokeStyle = "#fff"; c.lineWidth = 2 / z; c.stroke(); }
+  if (clip?.onde) p(clip.onde, clip.cortado ? "#e0332a2b" : "#ffd40040"); if (!selB) return; p(selB, COR.sel + "2b", COR.sel);
+  const k = caixasSel(selB); if (k.length) for (const [x, y] of [[k[0].x0, k[0].y0], [k.at(-1).x1, k.at(-1).y1]]) { c.beginPath(); c.arc(x, y, 8 / z, 0, 7); c.fillStyle = COR.sel; c.fill(); c.strokeStyle = "#fff"; c.lineWidth = 2 / z; c.stroke(); }
 }
 function alcaEm(cx, cy) {
   if (!selB) return null; const o = folha.getBoundingClientRect(), k = caixasSel(selB); if (!k.length) return null; const x = (cx - o.left) / z, y = (cy - o.top) / z, d = (a, b) => Math.hypot(a - x, b - y) * z;
@@ -94,14 +94,21 @@ function soltarLaco() { for (const a of lacados) a.g.classList.remove("sel"); la
 const dirsDoLaco = () => { const vi = new Set(); return lacados.map(a => a.achado).filter(x => x && !vi.has(x.o.el) && vi.add(x.o.el)).map(x => ({ p: x.q.p, s: x.q.s, m: x.q.m, t: x.o.t, el: x.o.el, fim: x.e.localName === "wedge" ? x.fim : null })).filter(x => x.el.getElementsByTagName("wedge").length === 0 || x.fim); };
 function apagarLaco() { const l = lacados; mudou(() => P.editar(() => { for (const a of l) acharSinal(a)?.f(); if (sel.length) P.apagar(sel.filter(id => P.nota(id))); })); lacados = []; sel = []; }
 /** Cola no tempo tocado: junto da nota que estiver ali ou no tempo mais proximo do compasso vazio. Da para colar varias vezes. */
+/** Compassos inteiros vao para o comeco do compasso tocado. Um trecho, num compasso vazio, fica no mesmo tempo de onde saiu: tanto faz onde se toca. */
+function ondeColar(q, m, senao) {
+  const d = P.ler(q.p, m), vazio = [...d.vozes.values()].every(v => v.s !== q.s || v.evs.every(e => P.ehVaga(e))); if (clip.cheio) return { p: q.p, s: q.s, vi, m, t: 0, limpa: !vazio };
+  if (vazio && clip.t0 !== undefined) { const t = clip.t0 * P.D / clip.D; return { p: q.p, s: q.s, vi, m, t: t < d.len - 1 ? t : 0 }; } const x = senao(); return { p: q.p, s: q.s, vi, m: x.m, t: x.t };
+}
+const porClip = o => P.editar(() => { if (o.limpa) { const i = P.pautas.findIndex(q => q.p === o.p && q.s === o.s); const m1 = Math.min(P.total - 1, o.m + clip.compassos - 1); for (const k of new Set(clip.evs.map(e => e.i))) if (P.pautas[i + k]) P.esvaziar([P.pautas[i + k]], o.m, m1); } return P.colarNotas(clip, o); });
 function colarEm(p) {
-  const a = alvo(p.x, p.y); if (!a) return; const b = { p: a.q.p, s: a.q.s, m: a.q.m, ref: refDe(a.l, a.q) }, X = (p.x - b.ref.x0) / a.q.S, id = notaEm(p.x, p.y, 1.3, 9), d = P.ler(b.p, b.m), vazio = [...d.vozes.values()].every(v => v.s !== b.s || v.evs.every(e => P.ehVaga(e))), bat = 4 / P.estado(b.p, b.m).tipo * P.D, t = id ? P.achar(id) : vazio ? { m: b.m, t: Math.floor(Math.max(0, Math.min(.999, (a.x - a.q.ini) / (a.q.x1 - a.q.ini))) * Math.round(d.len / bat)) * bat } : tempoEm(b, X);
-  cursor = { p: b.p, s: b.s, vi, m: t.m, t: t.t }; const r = mudou(() => P.colarNotas(clip, cursor)); if (!r) return; soltarLaco(); sel = r; selB = null; colando = true; marcar(); comandos(); avisar("Colado. Toque em outro lugar para colar de novo.", 2500);
+  const a = alvo(p.x, p.y); if (!a) return; const b = { p: a.q.p, s: a.q.s, m: a.q.m, ref: refDe(a.l, a.q) };
+  const o = ondeColar(b, b.m, () => { const X = (p.x - b.ref.x0) / a.q.S, id = notaEm(p.x, p.y, 1.3, 9), n = id && P.achar(id); return n && n.p === b.p && n.s === b.s ? n : tempoEm(b, X); });
+  cursor = { p: o.p, s: o.s, vi, m: o.m, t: o.t }; const r = mudou(() => porClip(o)); if (!r) return; soltarLaco(); sel = r; selB = null; colando = true; marcar(); comandos(); avisar(clip.cheio ? "Compasso colado. Toque em outro para colar de novo." : "Colado. Toque em outro lugar para colar de novo.", 2500);
 }
 function colar() {
   if (!clip) return avisar("Nada copiado ainda.");
   if (clip.tipo === "barras") { const s = selB || (cursor && { m0: cursor.m, i0: pautasVis().findIndex(x => x.p === cursor.p && x.s === cursor.s) }); if (!s) return avisar("Escolha onde colar."); const v = pautasVis(); mudou(() => P.colar(clip, s.i0, s.m0, v)); selB = { i0: s.i0, i1: Math.min(v.length, s.i0 + clip.n) - 1, m0: s.m0, m1: s.m0 + clip.compassos.length - 1 }; clip.onde = null; marcar(); return; }
-  if (!cursor) return avisar("Toque onde quer colar."); const r = mudou(() => P.colarNotas(clip, cursor)); if (r) { sel = r; selB = null; marcar(); }
+  if (!cursor) return avisar("Toque onde quer colar."); const o = ondeColar(cursor, cursor.m, () => cursor); const r = mudou(() => porClip(o)); if (r) { sel = r; selB = null; marcar(); }
 }
 const alvosNotas = () => selB ? P.notasDe(pautasSel(), selB.m0, selB.m1) : sel.filter(id => P.altura(P.nota(id)));
 function inverterHastes() {

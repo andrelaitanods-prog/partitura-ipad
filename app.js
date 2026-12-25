@@ -6,7 +6,8 @@ const cfg = Object.assign({ escala: 50, dedo: false, keypad: true, faixa: true, 
 if (!Array.isArray(cfg.meus)) cfg.meus = [];
 if (!cfg.densa) { cfg.densa = 1; cfg.escala = Math.min(cfg.escala, 50); } // desde 25/12/2026 cabe na linha o mesmo que no MuseScore; para escrever, aproxime com dois dedos
 let ferr = "lapis";
-const salvarCfg = () => localStorage.setItem("partitura-cfg", JSON.stringify(cfg));
+const COR = { sel: "#1667d9", tinta: "#1b3f8f", nota: "#000000", papel: "#ffffff", duvida: "#d96a00" }; // as cores escolhidas em cores.js, para o que e desenhado por codigo
+const salvarCfg = () => { try { localStorage.setItem("partitura-cfg", JSON.stringify(cfg)); } catch { cfg.meus = cfg.meus.filter((x, i) => !x.ok || i % 2); try { localStorage.setItem("partitura-cfg", JSON.stringify(cfg)); } catch (e) { console.warn(e); } } };
 
 let P = null, reg = null, vrv = null, linhas = [], visiveis = [];
 let sel = [], cursor = null, entrada = false, vi = 0, layout = 0;
@@ -66,6 +67,11 @@ function mudou(fn, ms) {
 }
 const tocados = tr => !tr ? [] : tr.tudo ? [...Array(P.total).keys()] : [...tr.antes.keys()].map(k => +k.split(",")[1]);
 
+/** Do desenho para a tela. O Safari nao conta o zoom da pagina (transform do CSS) em getScreenCTM: a escala certa sai do retangulo do svg de fora. */
+function matriz(g) {
+  let o = g.ownerSVGElement || g; while (o.ownerSVGElement) o = o.ownerSVGElement; const r = o.getBoundingClientRect(), k = r.width / (o.clientWidth || o.width.baseVal.value), m = o.getScreenCTM().inverse().multiply(g.getScreenCTM());
+  return new DOMMatrix([k, 0, 0, k, r.left, r.top]).multiply(new DOMMatrix([m.a, m.b, m.c, m.d, m.e, m.f]));
+}
 /** Medidas da linha, em pixels relativos ao canto dela. */
 function geo(l) {
   if (l.geo) return l.geo;
@@ -263,7 +269,7 @@ function apertar(t) {
     const base = edita ? P.valorDe(id) || { tipo: "whole", pontos: 0 } : armado;
     const novo = c.dur ? { tipo: c.dur, pontos: edita ? base.pontos : 0 } : { tipo: base.tipo, pontos: base.pontos === c.pontos ? 0 : c.pontos };
     armado = novo;
-    if (edita) { const es = escritas.get(id), pz = P.achar(id)?.e.pausa; if (c.dur && es?.duvida) aprender(id, (pz ? "r:" : "") + c.dur); const r = mudou(() => esperta(id, novo)); if (r) { if (es) escritas.set(r.ids[0], { ...es, duvida: false }); sel = [r.ids[0]]; cursor = posDaNota(sel[0]); } }
+    if (edita) { const es = escritas.get(id), pz = P.achar(id)?.e.pausa; if (c.dur && es) aprender(id, (pz ? "r:" : "") + c.dur); const r = mudou(() => esperta(id, novo)); if (r) { if (es) escritas.set(r.ids[0], { ...es, duvida: false }); sel = [r.ids[0]]; cursor = posDaNota(sel[0]); } }
   } else if (c.acid !== undefined) { if (edita) { mudou(() => P.acidente(sel, c.acid)); const a = P.achar(id); if (a && !a.e.pausa) bip(P.altura(a.n), a.p, a.m); } else acidArm = acidArm === c.acid ? null : c.acid; }
   else if (c.artic) { const [g, n] = c.artic.split(":"); if (edita) mudou(() => P.articular(sel, g === "-" ? null : g, n)); else articArm.has(c.artic) ? articArm.delete(c.artic) : articArm.add(c.artic); }
   else if (c.pausa) { if (edita) apagarSel(); else if (cursor) { entrada = true; escrever(null); } }
@@ -363,18 +369,18 @@ function pintar() {
   const o = folha.getBoundingClientRect(), a = area.getBoundingClientRect(); ctx.translate(o.left - a.left, o.top - a.top); ctx.scale(z, z); pintarSel(ctx);
   ctx.lineCap = ctx.lineJoin = "round";
   for (const b of blocos) if (b.ref) { // compasso em que se esta escrevendo
-    ctx.strokeStyle = b.ruim ? "#f07d00" : "#12a150"; ctx.lineWidth = b.ref.S * .16; for (let i = 0; i < 5; i++) { ctx.beginPath(); ctx.moveTo(b.ref.x0, b.ref.topo + i * b.ref.S); ctx.lineTo(b.ref.x1, b.ref.topo + i * b.ref.S); ctx.stroke(); } // pauta verde: em uso; laranja: pendente
+    ctx.strokeStyle = b.ruim ? COR.duvida : "#12a150"; ctx.lineWidth = b.ref.S * .16; for (let i = 0; i < 5; i++) { ctx.beginPath(); ctx.moveTo(b.ref.x0, b.ref.topo + i * b.ref.S); ctx.lineTo(b.ref.x1, b.ref.topo + i * b.ref.S); ctx.stroke(); } // pauta verde: em uso; laranja: pendente
   }
   const risca = (t, cor) => {
     ctx.strokeStyle = ctx.fillStyle = cor; if (t.length === 1) { ctx.beginPath(); ctx.arc(t[0].x, t[0].y, 1.6, 0, 7); ctx.fill(); }
     for (let i = 1; i < t.length; i++) { ctx.lineWidth = 1.3 + 2.4 * (t[i].f || .4); ctx.beginPath(); ctx.moveTo(t[i - 1].x, t[i - 1].y); ctx.lineTo(t[i].x, t[i].y); ctx.stroke(); }
   };
-  for (const b of blocos) for (const t of b.ts) risca(t, b.ruim ? "#c65f00" : "#1b3f8f");
-  if (atual) risca(atual, "#1b3f8f");
-  if (lacoPts) { ctx.strokeStyle = "#1667d9"; ctx.lineWidth = 1.5; ctx.setLineDash([6, 5]); ctx.beginPath(); lacoPts.forEach((p, i) => i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)); ctx.stroke(); ctx.setLineDash([]); }
+  for (const b of blocos) for (const t of b.ts) risca(t, b.ruim ? COR.duvida : COR.tinta);
+  if (atual) risca(atual, COR.tinta);
+  if (lacoPts) { ctx.strokeStyle = COR.sel; ctx.lineWidth = 1.5; ctx.setLineDash([6, 5]); ctx.beginPath(); lacoPts.forEach((p, i) => i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)); ctx.stroke(); ctx.setLineDash([]); }
   if (arrasto && !arrasto.sinal && !arrasto.alca) pintarArrasto();
-  if (arrasto?.fio) { const s = arrasto.sinal, y = (s.y0 + s.y1) / 2, x = arrasto.parte === "fim" ? s.x0 : s.x1; ctx.strokeStyle = "#1667d9"; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(arrasto.fio.x, y); ctx.stroke(); }
-  if (riscados?.p) { ctx.strokeStyle = "#8a4b4b"; ctx.lineWidth = 1.5; ctx.fillStyle = "#ffffffaa"; ctx.beginPath(); ctx.arc(riscados.p.x, riscados.p.y, riscados.r, 0, 7); ctx.fill(); ctx.stroke(); }
+  if (arrasto?.fio) { const s = arrasto.sinal, y = (s.y0 + s.y1) / 2, x = arrasto.parte === "fim" ? s.x0 : s.x1; ctx.strokeStyle = COR.sel; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(arrasto.fio.x, y); ctx.stroke(); }
+  if (riscados?.p) { ctx.strokeStyle = "#8a4b4b"; ctx.lineWidth = 1.5; ctx.fillStyle = COR.papel + "aa"; ctx.beginPath(); ctx.arc(riscados.p.x, riscados.p.y, riscados.r, 0, 7); ctx.fill(); ctx.stroke(); }
 }
 const pautaDe = (p, s, m) => { const l = linhaDe(m), q = l && geo(l).pautas.find(x => x.m === m && x.p === p && x.s === s); return q && { l, q }; };
 const refDe = (l, q) => ({ x0: l.div.offsetLeft + q.x0, x1: l.div.offsetLeft + q.x1, topo: l.div.offsetTop + q.topo, S: q.S });
@@ -448,18 +454,18 @@ function caixaDoLaco() {
 const NOMES_N = ["Dó", "Ré", "Mi", "Fá", "Sol", "Lá", "Si"], SINAL_N = { "-2": "♭♭", "-1": "♭", 1: "♯", 2: "𝄪" };
 /** Durante o arrasto: linhas suplementares, a linha ou o espaco onde a nota esta e o nome dela. */
 function pintarArrasto() {
-  const a = arrasto; if (a.levar) { const c = a.laco, dx = a.levar.x - a.ini.x, dy = a.levar.y - a.ini.y; ctx.strokeStyle = "#1667d9"; ctx.fillStyle = "#1667d918"; ctx.lineWidth = 1.5; ctx.setLineDash([6, 4]); ctx.beginPath(); ctx.rect(c.x0 + dx, c.y0 + dy, c.x1 - c.x0, c.y1 - c.y0); ctx.fill(); ctx.stroke(); ctx.setLineDash([]); return; }
+  const a = arrasto; if (a.levar) { const c = a.laco, dx = a.levar.x - a.ini.x, dy = a.levar.y - a.ini.y; ctx.strokeStyle = COR.sel; ctx.fillStyle = COR.sel + "18"; ctx.lineWidth = 1.5; ctx.setLineDash([6, 4]); ctx.beginPath(); ctx.rect(c.x0 + dx, c.y0 + dy, c.x1 - c.x0, c.y1 - c.y0); ctx.fill(); ctx.stroke(); ctx.setLineDash([]); return; }
   if (!a.d) return; for (const id of sel) for (const l of linhas) { const n = l.feita && geo(l).notas.get(id); if (!n || n.pausa) continue; const x = P.achar(id), q = geo(l).pautas.find(q => q.p === x.p && q.s === x.s && q.m === x.m), S = q.S, ox = l.div.offsetLeft, oy = l.div.offsetTop, y = oy + n.y - a.d * S / 2, w = (n.x1 - n.x0) / 2 + .35 * S, cx = ox + n.x, topo = oy + q.topo;
-    ctx.strokeStyle = "#1b1b22"; ctx.lineWidth = Math.max(1, .13 * S); for (let k = topo - S; k >= y - .1 * S; k -= S) { ctx.beginPath(); ctx.moveTo(cx - w, k); ctx.lineTo(cx + w, k); ctx.stroke(); } for (let k = topo + 5 * S; k <= y + .1 * S; k += S) { ctx.beginPath(); ctx.moveTo(cx - w, k); ctx.lineTo(cx + w, k); ctx.stroke(); }
-    if (id !== a.id) continue; ctx.fillStyle = "#1667d926"; ctx.fillRect(ox + q.x0, y - .25 * S, q.x1 - q.x0, .5 * S);
+    ctx.strokeStyle = COR.nota; ctx.lineWidth = Math.max(1, .13 * S); for (let k = topo - S; k >= y - .1 * S; k -= S) { ctx.beginPath(); ctx.moveTo(cx - w, k); ctx.lineTo(cx + w, k); ctx.stroke(); } for (let k = topo + 5 * S; k <= y + .1 * S; k += S) { ctx.beginPath(); ctx.moveTo(cx - w, k); ctx.lineTo(cx + w, k); ctx.stroke(); }
+    if (id !== a.id) continue; ctx.fillStyle = COR.sel + "26"; ctx.fillRect(ox + q.x0, y - .25 * S, q.x1 - q.x0, .5 * S);
     const h = P.altura(x.n), i = h.oit * 7 + h.grau + a.d, g = ((i % 7) + 7) % 7, o = Math.floor(i / 7), alt = a.d % 7 === 0 ? h.alter : P.alterEmVigor(x.p, x.m, x.s, x.t, g, o), t = NOMES_N[g] + (SINAL_N[alt] || "") + " " + (o - 1), tam = 15 / z; // oitava como se conta no Brasil: do central = Dó 3
-    ctx.font = `600 ${tam}px system-ui, sans-serif`; const lw = ctx.measureText(t).width + tam, bx = cx + w + 12 / z + lw > folha.clientWidth ? cx - w - 12 / z - lw : cx + w + 12 / z; ctx.fillStyle = "#1667d9"; ctx.beginPath(); ctx.roundRect(bx, y - tam * .8, lw, tam * 1.6, tam * .4); ctx.fill(); ctx.fillStyle = "#fff"; ctx.textBaseline = "middle"; ctx.fillText(t, bx + tam / 2, y); }
+    ctx.font = `600 ${tam}px system-ui, sans-serif`; const lw = ctx.measureText(t).width + tam, bx = cx + w + 12 / z + lw > folha.clientWidth ? cx - w - 12 / z - lw : cx + w + 12 / z; ctx.fillStyle = COR.sel; ctx.beginPath(); ctx.roundRect(bx, y - tam * .8, lw, tam * 1.6, tam * .4); ctx.fill(); ctx.fillStyle = "#fff"; ctx.textBaseline = "middle"; ctx.fillText(t, bx + tam / 2, y); }
 }
 function arrastar(p) {
   if (arrasto.laco) { const dx = Math.abs(p.x - arrasto.ini.x), dy = Math.abs(p.y - arrasto.ini.y); if (dx > 1.5 * arrasto.S && dx > 1.2 * dy) arrasto.levar = p; else if (arrasto.levar) arrasto.levar = dx > arrasto.S || dy > 6 * arrasto.S ? p : null; if (arrasto.levar) { if (arrasto.d) { arrasto.d = 0; semArrasto(); } pintar(); return; } pintar(); if (!sel.length) return; }
-  if (arrasto.sinal) { const a = arrasto, m = a.sinal.g.getScreenCTM(); a.dx = p.x - a.ini.x; a.dy = p.y - a.ini.y; a.esc ||= z / m.a; if (!a.parte) a.sinal.g.setAttribute("transform", `translate(${a.dx * a.esc} ${a.dy * a.esc})`); else { a.fio = p; pintar(); } return; }
+  if (arrasto.sinal) { const a = arrasto, m = matriz(a.sinal.g); a.dx = p.x - a.ini.x; a.dy = p.y - a.ini.y; a.esc ||= z / m.a; if (!a.parte) a.sinal.g.setAttribute("transform", `translate(${a.dx * a.esc} ${a.dy * a.esc})`); else { a.fio = p; pintar(); } return; }
   const d = Math.round((arrasto.y - p.y) / (arrasto.S / 2)); if (d === arrasto.d) return; arrasto.d = d; somArrasto(); esconderSuplementares();
-  for (const id of sel) { const g = folha.querySelector("#" + CSS.escape(id)), m = g?.getScreenCTM(); if (m) g.setAttribute("transform", `translate(0 ${-d * arrasto.S / 2 * z / m.d})`); }
+  for (const id of sel) { const g = folha.querySelector("#" + CSS.escape(id)), m = g && matriz(g); if (m) g.setAttribute("transform", `translate(0 ${-d * arrasto.S / 2 * z / m.d})`); }
   pintar();
 }
 const semArrasto = () => { for (const id of sel) folha.querySelector("#" + CSS.escape(id))?.removeAttribute("transform"); esconderSuplementares(true); };
@@ -650,7 +656,7 @@ function aplicar({ q, cmds, notas }, forcar) {
       const r = P.inserir({ ...base, t }, v, alt);
       for (const id of r.ids) { P.auto.delete(id); P.achar(id).e.els.forEach(n => xs.set(n.getAttribute("id"), c.x)); }
       ult = c.id = r.ids[0]; armado = v; novos.push({ id: c.id, nota: c.tipo === "nota" });
-      escritas.set(c.id, { alts: alternativas(c), ts: c.ts, cl: c.cl, duvida: c.duvida, barra: !!c.grupo, p: c.p });
+      escritas.set(c.id, { alts: alternativas(c), ts: c.ts, cl: c.cl, duvida: c.duvida, barra: !!c.grupo, p: c.p, quando: Date.now() }); if (cfg.meus.length && c.ts && !c.grupo) { const top = x => x.indexOf(Math.max(...x)); if (top(Rede.classificar(c.ts).p) !== top(Rede.classificar(c.ts, false).p)) cfg.ajudou = (cfg.ajudou || 0) + 1; }
     } else if (c.tipo === "somar") { const a = P.achar(c.id); if (a) ult = P.somar(c.id, altura(c, a.t)); }
     else if (c.tipo === "apagar") { P.apagar(c.ids); ult = null; }
     else if (c.tipo === "selecionar") ult = c.id;
@@ -706,10 +712,22 @@ function aprender(id, v) {
   cfg.quase ||= {}; if (certo && !cfg.quase[k]) { cfg.quase[k] = 1; salvarCfg(); return; }
   guardarExemplo(c, e.ts); avisar(`Guardei na base da sua escrita (${cfg.meus.length} exemplos).`); diario.push({ correcao: c, era: e.cl, ts: enxuto(e.ts) }); salvarDiario();
 }
+/** O que voce escreveu, foi lido e ficou como estava tambem entra na memoria, depois de 40 s. */
+const ESPERA_CONF = 40000;
+function confirmarEscrita(ja) {
+  if (!P) return; const t = Date.now(); let n = 0; for (const [id, e] of escritas) { if (e.visto || e.duvida || e.barra || !e.ts || !e.cl || (!ja && t - e.quando < ESPERA_CONF)) continue; const a = P.achar(id); if (!a) { escritas.delete(id); continue; } e.visto = true; if (CL_VALOR[e.cl] !== (a.e.pausa ? "r:" : "") + P.valorDe(id)?.tipo) continue; n += lembrarExemplo(e.cl, e.ts, true); }
+  if (n) { salvarCfg(); Rede.ensinar(cfg.meus); Letras.ensinar(cfg.meus); }
+}
+setInterval(confirmarEscrita, 15000);
 const enxuto = ts => ts.map(t => t.filter((p, i) => i % 2 === 0 || i === t.length - 1).map(p => [+p.x.toFixed(2), +p.y.toFixed(2)]));
+/** conf: lido certo e nao corrigido (ate 14 por simbolo); os corrigidos valem mais e ficam ate 40. */
+function lembrarExemplo(c, ts, conf) {
+  const ralo = t => { const k = Math.max(1, Math.ceil(t.length / 32)); return t.filter((p, i) => i % k === 0 || i === t.length - 1); };
+  cfg.meus.push({ c, ts: ts.map(t => ralo(t).map(p => ({ x: +p.x.toFixed(2), y: +p.y.toFixed(2) }))), ...(conf ? { ok: 1 } : {}) });
+  const iguais = cfg.meus.filter(x => x.c === c && !!x.ok === !!conf); if (iguais.length > (conf ? 14 : 40)) cfg.meus.splice(cfg.meus.indexOf(iguais[0]), 1); return 1;
+}
 function guardarExemplo(c, ts) {
-  cfg.meus.push({ c, ts: ts.map(t => t.map(p => ({ x: +p.x.toFixed(2), y: +p.y.toFixed(2) }))) });
-  const iguais = cfg.meus.filter(x => x.c === c); if (iguais.length > 40) cfg.meus.splice(cfg.meus.indexOf(iguais[0]), 1);
+  lembrarExemplo(c, ts);
   salvarCfg(); (Rede.ensinar(cfg.meus), Letras.ensinar(cfg.meus));
 }
 let diario = []; try { diario = JSON.parse(localStorage.getItem("partitura-diario") || "[]"); } catch { /* vazio */ }
@@ -727,9 +745,9 @@ function alvosBorracha(so) {
     l.div.querySelectorAll("g.tupletNum").forEach(g => { const n = g.closest("g.tuplet")?.querySelector("g.note,g.rest"); if (n) cx(g, { t: "quialtera", id: n.id, sozinha: true }); });
     l.div.querySelectorAll("g.flag").forEach(g => { const n = g.closest("g.note") || g.closest("g.chord")?.querySelector("g.note"); if (n) cx(g, { t: "haste", ids: [n.id], grupo: n }); });
     l.div.querySelectorAll("g.beam > polygon").forEach(g => { const c = g.getBoundingClientRect(), x0 = (c.left - o.left) / z, x1 = (c.right - o.left) / z, dx = l.div.offsetLeft, S = geo(l).pautas[0].S, ids = [...geo(l).notas].filter(([id, n]) => n.hasteX !== undefined && n.hasteX + dx > x0 - .3 * S && n.hasteX + dx < x1 + .3 * S && g.parentNode.querySelector("#" + id)).map(a => a[0]); if (!ids.length) return;
-      const m = g.getScreenCTM(), q = [...g.points].map(p => p.matrixTransform(m)).map(p => ({ x: (p.x - o.left) / z, y: (p.y - o.top) / z })).sort((a, b) => a.x - b.x), a = { x: q[0].x, y: (q[0].y + q[1].y) / 2 }, b = { x: q[2].x, y: (q[2].y + q[3].y) / 2 }; cx(g, { t: "haste", ids, grupo: g.parentNode, pts: Array.from({ length: 40 }, (_, i) => ({ x: a.x + (b.x - a.x) * i / 39, y: a.y + (b.y - a.y) * i / 39 })) }); });
+      const m = matriz(g), q = [...g.points].map(p => DOMPoint.fromPoint(p).matrixTransform(m)).map(p => ({ x: (p.x - o.left) / z, y: (p.y - o.top) / z })).sort((a, b) => a.x - b.x), a = { x: q[0].x, y: (q[0].y + q[1].y) / 2 }, b = { x: q[2].x, y: (q[2].y + q[3].y) / 2 }; cx(g, { t: "haste", ids, grupo: g.parentNode, pts: Array.from({ length: 40 }, (_, i) => ({ x: a.x + (b.x - a.x) * i / 39, y: a.y + (b.y - a.y) * i / 39 })) }); });
     l.div.querySelectorAll("g.fermata").forEach(g => cx(g, { t: "fermata" })); l.div.querySelectorAll("g.dynam").forEach(g => cx(g, { t: "dynamics" })); l.div.querySelectorAll("g.hairpin").forEach(g => cx(g, { t: "wedge" })); l.div.querySelectorAll("g.dir,g.tempo").forEach(g => cx(g, { t: "words" }));
-    l.div.querySelectorAll("g.slur,g.tie").forEach(g => { const p = g.querySelector("path"); if (!p) return; const n = p.getTotalLength(), m = p.getScreenCTM(), pts = Array.from({ length: 40 }, (_, i) => { const q = p.getPointAtLength(n * i / 39).matrixTransform(m); return { x: (q.x - o.left) / z, y: (q.y - o.top) / z }; }); cx(g, { t: g.classList.contains("tie") ? "tie" : "slur", pts }); });
+    l.div.querySelectorAll("g.slur,g.tie").forEach(g => { const p = g.querySelector("path"); if (!p) return; const n = p.getTotalLength(), m = matriz(p), pts = Array.from({ length: 40 }, (_, i) => { const q = DOMPoint.fromPoint(p.getPointAtLength(n * i / 39)).matrixTransform(m); return { x: (q.x - o.left) / z, y: (q.y - o.top) / z }; }); cx(g, { t: g.classList.contains("tie") ? "tie" : "slur", pts }); });
   }
   return r;
 }
@@ -875,9 +893,9 @@ async function janelaInicio() {
   janela(`<h2>Partituras</h2><div class="op"><button class="forte" data-x="nova">Nova partitura</button><button data-x="abrir">Abrir arquivo ou áudio do PC</button></div>
     <p>No iPad, escolha o arquivo <b>.musicxml</b> na pasta “Partitura iPad” do Google Drive.</p>
     <h3>Neste aparelho</h3><div class="lista">${l.map(r => `<div><button class="nome" data-x="ir|${r.id}">${esc(r.titulo)} <small>${new Date(r.quando).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" })}</small></button><button data-x="apagar|${r.id}" aria-label="Apagar ${esc(r.titulo)}">Apagar</button></div>`).join("") || "<p>Nenhuma ainda.</p>"}</div>
-    <h3>Escrita à mão</h3><div class="op"><button data-x="ensinar">Ensinar minha letra</button><button data-x="ajuda">Como escrever</button><button data-x="diario">Enviar amostras da minha escrita</button></div><h3>Tamanho da pauta (muda quantos compassos cabem na linha)</h3><div class="op"><button data-x="tam|-10">Menor</button><button data-x="tam|10">Maior</button></div><h3>Números de cima do teclado</h3><div class="op"><button data-x="num">${cfg.numeros === "valores" ? "Valores das notas (como no keypad)" : "Intervalos (como no Sibelius)"}</button></div><h3>Aplicativo</h3><div class="op">${instalado ? "" : '<button data-x="instalar">Instalar</button>'}<button data-x="versao">Procurar atualização</button><button data-x="copia">Guardar cópia de tudo</button><button data-x="trazer">Trazer cópia</button></div><p><small>Versão ${VERSAO}. Atualiza sozinho com internet.</small></p>${P ? '<div class="fim"><button data-x="fechar">Voltar</button></div>' : ""}`, {
+    <h3>Escrita à mão</h3><div class="op"><button data-x="escrita">Minha escrita (${cfg.meus.length})</button><button data-x="ensinar">Ensinar minha letra</button><button data-x="ajuda">Como escrever</button><button data-x="diario">Enviar amostras da minha escrita</button></div><h3>Aparência</h3><div class="op"><button data-x="cores">Cores</button></div><h3>Tamanho da pauta (muda quantos compassos cabem na linha)</h3><div class="op"><button data-x="tam|-10">Menor</button><button data-x="tam|10">Maior</button></div><h3>Números de cima do teclado</h3><div class="op"><button data-x="num">${cfg.numeros === "valores" ? "Valores das notas (como no keypad)" : "Intervalos (como no Sibelius)"}</button></div><h3>Aplicativo</h3><div class="op">${instalado ? "" : '<button data-x="instalar">Instalar</button>'}<button data-x="versao">Procurar atualização</button><button data-x="copia">Guardar cópia de tudo</button><button data-x="trazer">Trazer cópia</button></div><p><small>Versão ${VERSAO}. Atualiza sozinho com internet.</small></p>${P ? '<div class="fim"><button data-x="fechar">Voltar</button></div>' : ""}`, {
     num: () => { cfg.numeros = cfg.numeros === "valores" ? "intervalos" : "valores"; salvarCfg(); janelaInicio(); }, instalar: janelaInstalar, versao: () => procurarVersao(true), copia: guardarCopia, trazer: pedirCopia,
-    nova: janelaNova, abrir: () => $("#arquivo").click(), ensinar: janelaEnsinar, ajuda: janelaAjuda, tam: d => { if (P) tamanho(+d); },
+    nova: janelaNova, abrir: () => $("#arquivo").click(), ensinar: janelaEnsinar, escrita: janelaEscrita, cores: () => janelaCores(), ajuda: janelaAjuda, tam: d => { if (P) tamanho(+d); },
     diario: async () => { if (!diario.length) return avisar("Escreva alguma coisa primeiro."); const r = await Arquivos.enviar("minha-escrita.json", JSON.stringify({ exemplos: cfg.meus, diario })); if (r !== "cancelado") avisar("Amostras salvas. Elas servem para eu treinar o reconhecimento com a sua letra.", 4500); },
     ir: async id => { await guardarJa(); const r = await Arquivos.pegar(id); if (tentar(() => { abrir(r.xml, r); return 1; })) dlg.close(); },
     apagar: async (id, b) => { if (b.dataset.certo) { await Arquivos.apagar(id); if (reg?.id === id) reg.apagada = true; janelaInicio(); } else { b.dataset.certo = 1; b.textContent = "Apagar mesmo?"; } }

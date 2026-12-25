@@ -50,16 +50,16 @@ const Rede = (() => {
     for (let i = 0; i < x.length; i++) s += p[i] = Math.exp(x[i] - m); for (let i = 0; i < x.length; i++) p[i] /= s;
     return { p, v };
   }
-  function classificar(ts) {
+  function classificar(ts, memoria = true) {
     const f = medidas(ts), { p, v } = votar(REDES[0], f); for (let k = 1; k < REDES.length; k++) { const q = votar(REDES[k], f).p; for (let i = 0; i < p.length; i++) p[i] += q[i]; } for (let i = 0; i < p.length; i++) p[i] /= REDES.length;
-    if (exemplos.length) { // o que a pessoa corrigiu pesa mais, quando o desenho e parecido
+    if (memoria && exemplos.length) { // o que a pessoa corrigiu pesa mais, quando o desenho e parecido
       const nv = Math.hypot(...v) || 1, voto = new Float32Array(p.length); let forca = 0;
-      for (const e of exemplos) { let d = 0; for (let i = 0; i < v.length; i++) d += v[i] * e.v[i]; d /= nv * e.n; const w = Math.max(0, (d - .86) / .14); if (w > 0) { voto[e.c] += w * w; forca = Math.max(forca, w); } }
+      for (const e of exemplos) { let d = 0; for (let i = 0; i < v.length; i++) d += v[i] * e.v[i]; d /= nv * e.n; const w = Math.max(0, (d - .78) / .22); if (w > 0) { voto[e.c] += w * w; forca = Math.max(forca, w); } }
       const t = voto.reduce((a, b) => a + b, 0); if (t) { const k = .75 * forca; for (let i = 0; i < p.length; i++) p[i] = p[i] * (1 - k) + k * voto[i] / t; }
     }
     return { p, v };
   }
-  function ensinar(lista) { exemplos = []; for (const { c, ts } of lista) { const i = CLASSES.indexOf(c); if (i < 0) continue; const { v } = classificar(ts); exemplos.push({ c: i, v, n: Math.hypot(...v) || 1 }); } }
+  function ensinar(lista) { exemplos = []; for (const { c, ts } of lista) { const i = CLASSES.indexOf(c); if (i < 0) continue; const { v } = classificar(ts, false); exemplos.push({ c: i, v, n: Math.hypot(...v) || 1 }); } }
   return { CLASSES, DIM, medidas, montar, votar, carregar, classificar, ensinar, caixa };
 })();
 if (typeof module !== "undefined") module.exports = Rede; if (typeof window !== "undefined") window.Rede = Rede;
