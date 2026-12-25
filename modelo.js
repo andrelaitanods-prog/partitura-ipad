@@ -626,6 +626,27 @@ class Partitura {
       return r;
     });
   }
+  /** Muda o valor e acerta as vizinhas para o compasso continuar fechando: minima com ponto encurta a minima seguinte para seminima; seminima com ponto antes de duas colcheias faz delas semicolcheias. Tirar o ponto desfaz o acerto. Nada e apagado. */
+  duracaoEsperta(id, valor) {
+    const a0 = this.achar(id); if (!a0 || a0.e.tup) return this.duracao(id, valor); this.aparas ||= new Map();
+    return this.editar(() => {
+      const a = this.achar(id), { v, dados, e, p, m } = a, novo = this.real(valor), fim = e.t + novo, D = this.D, idDe = x => x.els[0].getAttribute("id"), chave = l => l.map(x => idDe(x) + ":" + Math.round(x.t) + ":" + Math.round(x.dur)).join(), muda = new Map([[e, { t: e.t, dur: novo, valor }]]);
+      if (fim > dados.len + 1) throw Object.assign(new Error("Não cabe neste compasso."), { cheio: true });
+      const seg = v.evs.filter(x => x.t > e.t + 1 && !this.ehVaga(x)).sort((x, y) => x.t - y.t); let mexi = false;
+      if (novo > e.dur + 1 && seg.length && seg[0].t < fim - 1) {
+        const ini = seg[0].t, falta = fim - ini; let feito = false;
+        for (let k = 1; k <= seg.length && !feito; k++) { const g = seg.slice(0, k), z = g[k - 1]; if (g.some(x => x.tup) || (k > 1 && Math.abs(g[k - 2].t + g[k - 2].dur - z.t) > 1)) break; const total = z.t + z.dur - ini, r = (total - falta) / total; if (r <= .01) continue;
+          const vs = k === 1 ? [this.simples(total - falta)] : Math.abs(r - .5) < .001 ? g.map(x => this.simples(x.dur / 2)) : [null]; if (vs.some(x => !x || x.pontos > 1 || this.real(x) < D / 16 - 1)) continue;
+          const antes = g.map(x => ({ id: idDe(x), t: x.t, dur: x.dur, valor: this.simples(x.dur) })); g.forEach((x, i) => muda.set(x, { t: fim + (x.t - ini) * r, dur: x.dur * r, valor: vs[i] })); this._apara = { antes, base: this.valorDe(id) }; feito = mexi = true; }
+        if (!feito) throw Object.assign(new Error("Não cabe: as notas seguintes não têm como encurtar."), { cheio: true });
+      }
+      const ap = this.aparas.get(id); if (novo < e.dur - 1 && ap && Math.abs(this.real(ap.base) - novo) < 1) { const g = ap.antes.map(o => v.evs.find(x => idDe(x) === o.id)); if (g.every(Boolean) && chave(g) === ap.depois) g.forEach((x, i) => muda.set(x, ap.antes[i])); }
+      this.tocar(p, m); const vem = new Map([...muda].map(([x, n]) => [Math.round(x.t), n.t])); for (const o of dados.outros) if (o.el.localName === "direction" && +texto(o.el, "staff", 1) === v.s && vem.has(Math.round(o.t))) o.t = vem.get(Math.round(o.t));
+      for (const [x, n] of muda) { x.t = n.t; x.dur = n.dur; x.pausa && filho(x.els[0], "rest")?.removeAttribute("measure"); for (const el of x.els) { let y = filho(el, "type"); if (!y) { y = this.el("type"); this.por(el, y); } y.textContent = n.valor.tipo; for (const q of filhos(el, "dot")) q.remove(); for (let i = 0; i < (n.valor.pontos || 0); i++) this.por(el, this.el("dot")); filho(el, "duration").textContent = Math.round(n.dur); } }
+      if (mexi) { const ids = this._apara.antes.map(o => o.id); this.aparas.set(id, { ...this._apara, depois: chave(ids.map(i => v.evs.find(x => idDe(x) === i))) }); } else this.aparas.delete(id);
+      v.k = a.k; v.evs = v.evs.filter(x => x.tup || !this.ehVaga(x)); this.auto.delete(id); this.acabar(p, m, dados, v); this.conferirLigaduras(p, m - 1, m + 1); return { ids: e.els.map(n => n.getAttribute("id")), mexi };
+    });
+  }
   /** Traco a mais (d = 1) ou a menos (d = -1) na haste: colcheia <-> semicolcheia... As notas seguidas continuam seguidas. */
   passo(ids, d) {
     return this.editar(() => {
