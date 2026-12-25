@@ -17,8 +17,9 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 3px s
 .gr button:first-child { border-radius: 7px 0 0 7px; margin-left: 0; }
 .gr button:last-child { border-radius: 0 7px 7px 0; }
 .gr button:only-child { border-radius: 7px; }
-#area { flex: 1; overflow: auto; -webkit-overflow-scrolling: touch; touch-action: pan-x pan-y; overscroll-behavior: contain; }
-#folha { position: relative; background: #fff; margin: 0 auto; min-height: 100%; padding: 18px 14px 45vh; }
+#area { flex: 1; overflow: auto; scrollbar-gutter: stable; touch-action: none; overscroll-behavior: contain; }
+#palco { position: relative; margin: 0 auto; background: #fff; overflow: hidden; }
+#folha { position: absolute; left: 0; top: 0; transform-origin: 0 0; background: #fff; padding: 18px 14px 45vh; }
 #folha h1 { text-align: center; font: 600 26px Georgia, "Times New Roman", serif; margin: 6px 0 14px; }
 .linha { position: relative; }
 .linha svg { display: block; overflow: visible; }
@@ -55,7 +56,12 @@ dialog .chk { display: flex; align-items: center; gap: 9px; min-height: 40px; ma
 #quadro { width: 100%; height: 220px; border: 1px solid var(--linha); border-radius: 9px; touch-action: none; background: #fff; }
 @media (max-width: 1000px) { #barra { flex-wrap: wrap; overflow: visible; gap: 6px; } #titulo { flex: 1 1 200px !important; } }
 #area[data-f=borracha] { cursor: none; } #area[data-f=laco] { cursor: crosshair; }
-#pronto { position: absolute; z-index: 4; min-height: 38px; background: var(--azul); color: #fff; border-color: var(--azul); box-shadow: 0 3px 10px #0003; } #pronto.ruim { background: #c65f00; border-color: #c65f00; }
-#opcoes { position: absolute; z-index: 4; display: flex; gap: 4px; padding: 6px; background: #fff; border: 1px solid #b9bec8; border-radius: 11px; box-shadow: 0 5px 18px #0004; }
+#pronto { transform: scale(var(--iz, 1)); transform-origin: 50% 100%; position: absolute; z-index: 4; min-height: 38px; background: var(--azul); color: #fff; border-color: var(--azul); box-shadow: 0 3px 10px #0003; } #pronto.ruim { background: #c65f00; border-color: #c65f00; }
+#opcoes { transform: scale(var(--iz, 1)); transform-origin: 50% 0; position: absolute; z-index: 4; display: flex; gap: 4px; padding: 6px; background: #fff; border: 1px solid #b9bec8; border-radius: 11px; box-shadow: 0 5px 18px #0004; }
 #opcoes button { width: 46px; height: 46px; padding: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; font-size: 22px; line-height: 1; } #opcoes small { font-size: 10px; } #opcoes svg { width: 40px; height: 36px; } #opcoes button.on { background: #9cc3f7; border-color: #4b86d1; color: var(--texto); }
 @media (min-width: 1001px) and (max-width: 1250px) { #barra { gap: 5px; padding-left: 6px; padding-right: 6px; } #barra button { padding-left: 8px; padding-right: 8px; min-width: 32px; } #titulo { display: none; } }
+.linha g.voz1 { fill: #12813c; color: #12813c; } .linha g.voz2 { fill: #c42b1c; color: #c42b1c; } .linha g.voz3 { fill: #d96a00; color: #d96a00; }
+#zoom { position: fixed; left: 14px; bottom: calc(16px + env(safe-area-inset-bottom)); z-index: 6; box-shadow: 0 2px 8px #0003; font-variant-numeric: tabular-nums; }
+#comandos { position: fixed; left: 50%; bottom: calc(16px + env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 7; display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 5px; width: max-content; max-width: min(94vw, 900px); padding: 7px; background: #fff; border: 1px solid #b9bec8; border-radius: 12px; box-shadow: 0 5px 20px #0004; } #comandos span { padding: 0 8px; }
+#comandos:not([hidden]) ~ #aviso { bottom: 130px; }
+#menu { position: fixed; z-index: 9; display: flex; flex-direction: column; min-width: 215px; max-height: 70vh; overflow: auto; padding: 5px; background: #fff; border: 1px solid #b9bec8; border-radius: 12px; box-shadow: 0 8px 28px #0005; } #menu b { padding: 7px 11px 5px; font-size: 13px; color: #596273; } #menu button { flex: none; text-align: left; border: 0; min-height: 42px; border-radius: 8px; }

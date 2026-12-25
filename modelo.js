@@ -529,10 +529,10 @@ class Partitura {
     for (let m = m0; m <= m1; m++) for (const [k, v] of this.ler(p, m).vozes) { if (!porVoz.has(k)) porVoz.set(k, []); porVoz.get(k).push(...v.evs.map(e => ({ e, m }))); }
     const tem = (n, x) => filhos(n, "tie").some(y => y.getAttribute("type") === x);
     for (const l of porVoz.values()) l.forEach(({ e, m }, i) => {
-      const dep = l[i + 1], ant = l[i - 1];
+      const dep = l[i + 1]?.m <= m + 1 ? l[i + 1] : null, ant = l[i - 1]?.m >= m - 1 ? l[i - 1] : null; // a voz pode nao existir no compasso vizinho
       for (const n of e.els) {
-        if (tem(n, "start") && (dep || m1 === this.total - 1) && !(dep && dep.e.els.some(x => this.igual(n, x) && tem(x, "stop")))) { this.tocar(p, m); this.soltar(this.nota(n.id || n.getAttribute("id")), "start"); }
-        if (tem(n, "stop") && (ant || m0 === 0) && !(ant && ant.e.els.some(x => this.igual(n, x) && tem(x, "start")))) { this.tocar(p, m); this.soltar(this.nota(n.getAttribute("id")), "stop"); }
+        if (tem(n, "start") && (dep || m < m1 || m1 === this.total - 1) && !(dep && dep.e.els.some(x => this.igual(n, x) && tem(x, "stop")))) { this.tocar(p, m); this.soltar(this.nota(n.id || n.getAttribute("id")), "start"); }
+        if (tem(n, "stop") && (ant || m > m0 || m0 === 0) && !(ant && ant.e.els.some(x => this.igual(n, x) && tem(x, "start")))) { this.tocar(p, m); this.soltar(this.nota(n.getAttribute("id")), "stop"); }
       }
     });
     if (this.temOrfa) { this.temOrfa = false; this.tirarOrfas(p); }
@@ -813,6 +813,168 @@ class Partitura {
     });
   }
   mudarClave(p, m, s, c) { this.editar(() => this.mudarAtrib(p, m, this.elClave(c, this.pautas.find(x => x.p === p).n > 1 ? s : 0))); }
+
+  // ---------- blocos de compassos (copiar, colar, transpor...) ----------
+  /** Poe n compassos vazios antes do compasso m. */
+  inserirCompassos(m, n) {
+    if (m >= this.total) return this.acrescentar(n);
+    this.editar(() => {
+      const est = this.partes.map((_, p) => this.estado(p, Math.max(0, m - 1)));
+      this.tocarTudo();
+      this.partes.forEach((parte, p) => {
+        const alvo = this.comp[p][m], e = est[p], len = Math.round(e.beats * 4 / e.tipo * this.D), nP = this.pautas.find(x => x.p === p).n, num = parseInt(alvo.getAttribute("number")) || m + 1, novos = [];
+        for (let i = 0; i < n; i++) {
+          const c = this.el("measure"); c.setAttribute("number", num + i);
+          for (let s = 1; s <= nP; s++) {
+            if (s > 1) { const b = this.el("backup"); b.append(this.el("duration", len)); c.append(b); }
+            const r = this.criar({ dur: len, voz: String((s - 1) * 4 + 1), s }); this.auto.add(r.getAttribute("id")); c.append(r);
+          }
+          alvo.before(c); novos.push(c);
+        }
+        if (m === 0) { const a = filho(alvo, "attributes"); if (a) novos[0].prepend(a); }
+        for (const x of this.comp[p].slice(m)) { const k = x.getAttribute("number"); if (/^\d+$/.test(k)) x.setAttribute("number", +k + n); }
+      });
+      this.indexar();
+      this.partes.forEach((_, p) => { this.temOrfa = true; this.conferirLigaduras(p, m - 1, m + n); });
+    });
+  }
+  /** pautas: lista de {p,s}. Guarda tudo o que esta escrito nelas entre os compassos m0 e m1. */
+  copiar(pautas, m0, m1) {
+    const compassos = [];
+    for (let m = m0; m <= m1; m++) compassos.push(pautas.map(({ p, s }) => {
+      const d = this.ler(p, m), vozes = [];
+      for (const [k, v] of d.vozes) if (v.s === s) vozes.push({ vi: this.indiceVoz(p, m, k), evs: v.evs.map(e => ({ t: e.t, dur: e.dur, pausa: e.pausa, vaga: this.ehVaga(e), els: e.els.map(x => x.cloneNode(true)), graces: e.graces.map(x => x.cloneNode(true)), gracesFim: e.gracesFim?.map(x => x.cloneNode(true)) })) });
+      return { len: d.len, D: this.D, vozes, dir: d.outros.filter(o => o.el.localName === "direction" && +texto(o.el, "staff", 1) === s).map(o => ({ t: o.t, el: o.el.cloneNode(true) })) };
+    }));
+    return { tipo: "barras", n: pautas.length, compassos };
+  }
+  colar(clip, i0, m0, pautas) {
+    this.editar(() => {
+      if (m0 + clip.compassos.length > this.total) this.acrescentar(m0 + clip.compassos.length - this.total);
+      clip.compassos.forEach((linha, j) => linha.forEach((c, i) => {
+        const q = pautas[i0 + i], m = m0 + j; if (!q) return;
+        const d = this.ler(q.p, m), f = this.D / c.D;
+        if (Math.abs(d.len - c.len * f) > 1) throw new Error(`O compasso ${m + 1} tem outro tamanho. Não dá para colar aqui.`);
+        this.tocar(q.p, m); this.limparPauta(d, q.s);
+        for (const o of c.dir) { const el = this.doc.importNode(o.el, true), st = filho(el, "staff"); if (st) st.textContent = q.s; else el.append(this.el("staff", q.s)); d.outros.push({ el, t: o.t * f }); }
+        const novas = c.vozes.length ? c.vozes : [{ vi: 0, evs: [] }];
+        for (const w of novas) {
+          const v = this.voz(q.p, d, q.s, w.vi);
+          const pronto = x => { const n = this.doc.importNode(x, true); n.setAttribute("id", this.novoId()); const t = (nome, val) => { const y = filho(n, nome); if (y) y.textContent = val; else this.por(n, this.el(nome, val)); }; t("voice", v.k); t("staff", q.s); if (f !== 1 && filho(n, "duration")) t("duration", Math.round(+texto(n, "duration") * f)); return n; };
+          v.evs = w.evs.map(e => { const r = { t: e.t * f, dur: e.dur * f, pausa: e.pausa, els: e.els.map(pronto), graces: e.graces.map(pronto), gracesFim: e.gracesFim?.map(pronto) }, tm = filho(r.els[0], "time-modification"); r.tm = tm ? { a: +texto(tm, "actual-notes"), n: +texto(tm, "normal-notes") } : null; if (e.vaga) this.auto.add(r.els[0].getAttribute("id")); return r; });
+          v.tups = []; this.acharTupletos(v); this.acabar(q.p, m, d, v);
+        }
+        this.temOrfa = true; this.acidentes(q.p, m);
+      }));
+      for (const p of new Set(pautas.slice(i0, i0 + clip.n).map(q => q.p))) this.conferirLigaduras(p, m0 - 1, m0 + clip.compassos.length);
+    });
+  }
+  limparPauta(d, s) { for (const [k, v] of [...d.vozes]) if (v.s === s) d.vozes.delete(k); d.outros = d.outros.filter(o => !(o.el.localName === "direction" && +texto(o.el, "staff", 1) === s)); }
+  esvaziar(pautas, m0, m1) {
+    this.editar(() => { for (const { p, s } of pautas) {
+      for (let m = m0; m <= m1; m++) { const d = this.ler(p, m); this.tocar(p, m); this.limparPauta(d, s); const v = this.voz(p, d, s, 0); this.acabar(p, m, d, v); }
+      this.temOrfa = true; this.conferirLigaduras(p, m0 - 1, m1 + 1);
+    } });
+  }
+  /** Notas soltas (laco): guarda valor, alturas, articulacoes e a distancia da primeira. */
+  copiarNotas(ids) {
+    const evs = new Map(); let ini = null;
+    for (const id of ids) { const a = this.achar(id); if (!a) continue; const k = a.e.els[0].getAttribute("id"); if (!evs.has(k)) evs.set(k, { a, ids: [] }); evs.get(k).ids.push(id); }
+    const abs = a => { let t = a.t; for (let i = 0; i < a.m; i++) t += this.ler(a.p, i).len; return t; }, l = [...evs.values()].map(x => ({ ...x, t: abs(x.a), i: this.pautas.findIndex(q => q.p === x.a.p && q.s === x.a.s), vi: this.indiceVoz(x.a.p, x.a.m, x.a.k) }));
+    if (!l.length) return null; if (l.some(x => x.a.e.tup)) throw new Error("Para copiar quiálteras, escolha o compasso inteiro.");
+    ini = Math.min(...l.map(x => x.t)); const i0 = Math.min(...l.map(x => x.i));
+    return { tipo: "notas", D: this.D, evs: l.sort((a, b) => a.t - b.t).map(x => ({ t: x.t - ini, i: x.i - i0, vi: x.vi, valor: this.valorDe(x.ids[0]), alturas: x.a.e.pausa ? null : x.ids.map(id => this.altura(this.nota(id))), sinais: [...(filho(x.a.e.els[0], "notations")?.children || [])].filter(c => ["articulations", "technical", "fermata", "ornaments"].includes(c.localName)).map(c => c.cloneNode(true)) })) };
+  }
+  colarNotas(clip, pos) {
+    return this.editar(() => {
+      const i0 = this.pautas.findIndex(q => q.p === pos.p && q.s === pos.s), ids = [];
+      for (const e of clip.evs) {
+        const q = this.pautas[i0 + e.i]; if (!q || !e.valor) continue;
+        let m = pos.m, t = pos.t + e.t * this.D / clip.D; while (m < this.total && t >= this.ler(q.p, m).len - 0.5) { t -= this.ler(q.p, m).len; m++; }
+        if (m >= this.total) this.acrescentar(m - this.total + 1);
+        const r = this.inserir({ p: q.p, s: q.s, vi: e.vi, m, t }, e.valor, e.alturas); r.ids.forEach(id => this.auto.delete(id)); ids.push(...r.ids);
+        if (e.sinais.length && e.alturas) { const n = this.nota(r.ids[0]); if (n) for (const c of e.sinais) this.notacoes(n).append(this.doc.importNode(c, true)); }
+      }
+      return ids;
+    });
+  }
+  /** Notas de um trecho de compassos. */
+  notasDe(pautas, m0, m1) { const r = []; for (const { p, s } of pautas) for (let m = m0; m <= m1; m++) for (const v of this.ler(p, m).vozes.values()) if (v.s === s) for (const e of v.evs) if (!e.pausa) r.push(...e.els.map(n => n.getAttribute("id"))); return r; }
+  transpor(ids, graus, semis) {
+    const S = [0, 2, 4, 5, 7, 9, 11];
+    this.mudarAltura(ids, x => {
+      if (x.unp) return x; const alvo = x.oit * 12 + S[x.grau] + x.alter + semis; let i = x.oit * 7 + x.grau + graus, r;
+      for (const d of [0, 1, -1]) { const g = (((i + d) % 7) + 7) % 7, o = Math.floor((i + d) / 7), a = alvo - o * 12 - S[g]; if (!r || Math.abs(a) < Math.abs(r.alter) && Math.abs(r.alter) > 1) r = { grau: g, oit: o, alter: a }; }
+      return r;
+    });
+  }
+  /** Fixa a direcao das hastes: dir = Map(id -> "up"|"down"). */
+  hastes(dir) { this.editar(() => { for (const [id, d] of dir) { const a = this.achar(id); if (!a || a.e.pausa) continue; this.tocar(a.p, a.m); for (const n of a.e.els) { filho(n, "stem")?.remove(); if (d) this.por(n, this.el("stem", d)); } } }); }
+  trocarVozes(pautas, m0, m1, x, y) {
+    this.editar(() => { for (const { p, s } of pautas) for (let m = m0; m <= m1; m++) {
+      const d = this.ler(p, m), a = this.numeroVoz(p, d, s, x), b = this.numeroVoz(p, d, s, y), va = d.vozes.get(a), vb = d.vozes.get(b); if (!va && !vb) continue;
+      this.tocar(p, m); d.vozes.delete(a); d.vozes.delete(b);
+      for (const [v, k] of [[va, b], [vb, a]]) { if (!v) continue; for (const e of v.evs) for (const n of [...e.graces, ...e.els]) { const w = filho(n, "voice"); if (w) w.textContent = k; filho(n, "stem")?.remove(); } if (v.evs.some(e => !this.ehVaga(e)) || k === this.numeroVoz(p, d, s, 0)) d.vozes.set(k, { ...v, k }); }
+      if (![...d.vozes.values()].some(v => v.s === s)) { const v = this.voz(p, d, s, 0); this.completar(p, m, d, v); }
+      this.gravar(p, m, d); this.temOrfa = true; this.conferirLigaduras(p, m - 1, m + 1);
+    } });
+  }
+  /** Transforma notas seguidas em quialtera (3 no lugar de 2, 5/6/7 no lugar de 4). */
+  virarQuialtera(ids) {
+    return this.editar(() => {
+      const l = [...new Map(ids.map(id => this.achar(id)).filter(Boolean).map(a => [a.e.els[0], a])).values()].sort((a, b) => a.t - b.t), A = l[0], a = l.length, n = { 2: 3, 3: 2, 4: 3, 5: 4, 6: 4, 7: 4, 9: 8 }[a];
+      if (!n) throw new Error("Escolha de 2 a 7 notas seguidas."); if (l.some(x => x.m !== A.m || x.p !== A.p || x.k !== A.k)) throw new Error("As notas precisam estar no mesmo compasso e na mesma voz.");
+      if (l.some(x => x.e.tup)) throw new Error("Essas notas já estão numa quiáltera."); if (l.some(x => Math.abs(x.e.dur - A.e.dur) > .5)) throw new Error("As notas precisam ter o mesmo valor.");
+      const { dados, v } = A, t0 = A.t, u = A.e.dur * n / a, evs = l.map(x => v.evs.find(e => e.els[0] === x.e.els[0]));
+      if (n > a && evs.length && t0 + u * a > dados.len + 1) throw new Error("A quiáltera não cabe no compasso.");
+      const novo = t0 + u * a; this.tocar(A.p, A.m); v.evs = v.evs.filter(e => evs.includes(e) || !this.ehVaga(e));
+      if (n > a) { if (v.evs.some(e => !evs.includes(e) && e.t < novo - .5 && e.t + e.dur > t0 + .5)) throw new Error("Não há espaço para a quiáltera."); }
+      const g = { t0, t1: novo, a, n }; v.tups.push(g);
+      evs.forEach((e, i) => { e.t = t0 + i * u; e.dur = u; e.tup = g; for (const x of e.els) { filho(x, "duration").textContent = Math.round(u); filho(x, "time-modification")?.remove(); const tm = this.el("time-modification"); tm.append(this.el("actual-notes", a), this.el("normal-notes", n)); this.por(x, tm); } });
+      this.acabar(A.p, A.m, dados, v); this.conferirLigaduras(A.p, A.m - 1, A.m + 1);
+    });
+  }
+  desfazerQuialtera(id) {
+    this.editar(() => {
+      const A = this.achar(id), g = A?.e.tup; if (!g) return; const { dados, v } = A, evs = v.evs.filter(e => e.tup === g), f = g.a / g.n; let fim = g.t0; for (const e of evs) fim += e.dur * f;
+      v.evs = v.evs.filter(e => e.tup === g || !this.ehVaga(e));
+      if (fim > dados.len + .5 || v.evs.some(e => e.tup !== g && e.t < fim - .5 && e.t >= g.t1 - .5)) throw new Error("Sem a quiáltera, as notas não cabem no compasso.");
+      this.tocar(A.p, A.m); let t = g.t0; v.tups.splice(v.tups.indexOf(g), 1);
+      for (const e of evs) { e.t = t; e.dur *= f; t += e.dur; e.tup = null; e.tm = null; for (const x of e.els) { filho(x, "duration").textContent = Math.round(e.dur); filho(x, "time-modification")?.remove(); } }
+      this.acabar(A.p, A.m, dados, v); this.conferirLigaduras(A.p, A.m - 1, A.m + 1);
+    });
+  }
+  linhaBarra(p, m, lado) {
+    const c = this.comp[p][m]; let b = filhos(c, "barline").find(x => (x.getAttribute("location") || "right") === lado);
+    if (!b) { b = this.el("barline"); b.setAttribute("location", lado); if (lado === "left") c.prepend(b); else c.append(b); }
+    return b;
+  }
+  /** Barra no fim do compasso m: regular, light-light, light-heavy, dashed, dotted, none, repete (fim) ou inicia (comeco da repeticao no compasso m). */
+  barra(m, tipo) {
+    this.editar(() => this.partes.forEach((_, p) => {
+      this.tocar(p, m); const lado = tipo === "inicia" ? "left" : "right", b = this.linhaBarra(p, m, lado), casa = filho(b, "ending"); for (const x of [...b.children]) if (x !== casa) x.remove();
+      const rep = d => { const r = this.el("repeat"); r.setAttribute("direction", d); return r; };
+      if (tipo === "repete") { b.prepend(this.el("bar-style", "light-heavy")); b.append(rep("backward")); } else if (tipo === "inicia") { b.prepend(this.el("bar-style", "heavy-light")); b.append(rep("forward")); }
+      else if (tipo !== "regular") b.prepend(this.el("bar-style", tipo)); if (!b.children.length) b.remove();
+    }));
+  }
+  tirarRepeticao(m) { this.editar(() => this.partes.forEach((_, p) => { this.tocar(p, m); for (const b of filhos(this.comp[p][m], "barline")) if (filho(b, "repeat") || filho(b, "ending")) b.remove(); })); }
+  casa(m0, m1, num) {
+    this.editar(() => this.partes.forEach((_, p) => {
+      this.tocar(p, m0); this.tocar(p, m1); const poe = (m, lado, tipo) => { const b = this.linhaBarra(p, m, lado); filho(b, "ending")?.remove(); const e = this.el("ending", tipo === "start" ? num + "." : undefined); e.setAttribute("number", num); e.setAttribute("type", tipo); const r = filho(b, "repeat"); if (r) r.before(e); else b.append(e); };
+      poe(m0, "left", "start"); poe(m1, "right", num === 1 ? "stop" : "discontinue");
+    }));
+  }
+  andamento(m, txt, bpm) {
+    this.editar(() => {
+      this.tocar(0, m); const c = this.comp[0][m]; for (const d of filhos(c, "direction")) if (d.getElementsByTagName("metronome").length || filho(d, "sound")?.hasAttribute("tempo")) d.remove();
+      if (!txt && !bpm) return; const d = this.el("direction"); d.setAttribute("placement", "above");
+      if (txt) { const t = this.el("direction-type"), w = this.el("words", txt); w.setAttribute("font-weight", "bold"); t.append(w); d.append(t); }
+      if (bpm) { const t = this.el("direction-type"), x = this.el("metronome"); x.append(this.el("beat-unit", "quarter"), this.el("per-minute", bpm)); t.append(x); d.append(t); }
+      d.append(this.el("staff", 1)); if (bpm) { const s = this.el("sound"); s.setAttribute("tempo", bpm); d.append(s); }
+      const dados = this.ler(0, m); dados.outros.push({ el: d, t: 0 }); this.gravar(0, m, dados);
+    });
+  }
 
   // ---------- saida ----------
   /** MusicXML so dos compassos [a,b) das partes pedidas, para desenhar uma linha da tela. */

@@ -121,11 +121,30 @@ const Leitor = (() => {
     const y = cima ? h.y0 : h.y1, lista = pecas.map(q => ({ q, n: nota(q, cima) })).sort((a, b) => b.n - a.n), cs = [];
     lista.forEach(({ q, n }, i) => {
       const noFim = Math.abs(q.b.cy - y) < 1.5; if (i > 0 && g.m && !["quarter", "half"].includes(g.m.nome) && (Math.abs(q.b.cy - y) > h.L * .45 || (!cima && q.b.cx > h.x + .3))) return; // bandeirola nao e nota do acorde
-      if (!(i === 0 && n > .1) && !(q.ph > .55 && (noFim || q.b.w > .5) && q.b.h > .15)) return;
+      if (!(i === 0 && n > .1) && !(q.ph > .55 && (noFim || q.b.w > .5) && q.b.h > .15 && q.b.w > .4)) return;
       const j = cs.find(c => Math.abs(c.b.cy - q.b.cy) < .6 && Math.abs(c.b.cx - q.b.cx) < 1); if (j) { const u = { x0: Math.min(j.b.x0, q.b.x0), x1: Math.max(j.b.x1, q.b.x1), y0: Math.min(j.b.y0, q.b.y0), y1: Math.max(j.b.y1, q.b.y1) }; j.b = { ...u, cx: (u.x0 + u.x1) / 2, cy: (u.y0 + u.y1) / 2 }; } else cs.push({ b: q.b });
     });
     if (!cs.length) cs.push({ b: { cx: cima ? h.x0 : h.x1, cy: y } });
     return { h, cima, cs: cs.map(c => ({ x: c.b.cx, y: c.b.cy })) };
+  }
+
+  /** Numero 3 de quialtera: dois bojos para a direita, de cima para baixo. */
+  function ehTres(t) {
+    const b = cx([t]); if (b.h < .5 || b.h > 2.2 || b.w < .22 || b.w > 1.6 || b.w > b.h * 1.5) return false; const n = t.length, lim = b.w * .3; let dir = 1, ref = t[0].x, inv = [];
+    for (const p of t) { if (dir > 0 ? p.x > ref : p.x < ref) ref = p.x; else if (Math.abs(p.x - ref) > lim) { inv.push(dir); dir = -dir; ref = p.x; } }
+    return inv.join() === "1,-1,1" && t[n - 1].y - t[0].y > b.h * .6;
+  }
+  /** Crescendo ou diminuendo: angulo aberto, num traco (ida e volta) ou em dois. */
+  function grampos(ts) {
+    const r = [], usados = new Set(), faz = (x0, x1, y, abre) => r.push({ x0, x1, y, sentido: abre ? "crescendo" : "diminuendo" });
+    for (const t of ts) { const b = cx([t]); if (b.w < 2.4 || b.h < .35 || b.h > b.w * .7 || (b.cy > -.9 && b.cy < 4.9)) continue;
+      const a = t[0], z = t[t.length - 1]; let k = 0; t.forEach((p, i) => { if (Math.hypot(p.x - (a.x + z.x) / 2, p.y - (a.y + z.y) / 2) > Math.hypot(t[k].x - (a.x + z.x) / 2, t[k].y - (a.y + z.y) / 2)) k = i; });
+      if (k < 3 || k > t.length - 4 || Math.abs(a.x - z.x) > b.w * .35 || Math.abs(a.y - z.y) < b.h * .55 || reta(t.slice(0, k + 1)) < .93 || reta(t.slice(k)) < .93) continue; usados.add(t); faz(b.x0, b.x1, b.cy, t[k].x < (a.x + z.x) / 2); }
+    const rs = ts.filter(t => { const b = cx([t]); return !usados.has(t) && b.w > 2.4 && b.h < b.w * .5 && (b.cy < -.9 || b.cy > 4.9) && reta(t) > .95; });
+    for (let i = 0; i < rs.length; i++) for (let j = i + 1; j < rs.length; j++) { if (usados.has(rs[i]) || usados.has(rs[j])) continue;
+      const o = t => t[0].x < t[t.length - 1].x ? [t[0], t[t.length - 1]] : [t[t.length - 1], t[0]], [a, b] = o(rs[i]), [c, d] = o(rs[j]), e = Math.hypot(a.x - c.x, a.y - c.y), f = Math.hypot(b.x - d.x, b.y - d.y);
+      if (Math.min(e, f) < .7 && Math.max(e, f) > .6 && Math.max(e, f) < 3.5 && Math.max(e, f) > Math.min(e, f) * 1.8) { usados.add(rs[i]); usados.add(rs[j]); faz(Math.min(a.x, c.x), Math.max(b.x, d.x), (a.y + d.y) / 2, e < f); } }
+    return { r, usados };
   }
 
   /** ctx: {notas: ja escritas, livre: seminimas ainda vagas no compasso} */
@@ -135,9 +154,10 @@ const Leitor = (() => {
     if (ts.length === 1) { const b = cx(ts); if (b.w < .4 && b.h < .4) { const a = velhas.find(n => Math.abs(n.x - b.cx) < .8 && (n.pausa || Math.abs(n.y - b.cy) < .55)); if (a) return { cmds: [{ tipo: "selecionar", id: a.id }], estranhos }; } }
     ts = ts.filter(t => { const b = cx([t]); if (b.w < 1.3 || inversoes(t) < 4) return true;
       const ids = velhas.filter(n => n.x > b.x0 - .3 && n.x < b.x1 + .3 && (n.pausa || (n.y > b.y0 - .7 && n.y < b.y1 + .7))).map(n => n.id); if (ids.length) cmds.push({ tipo: "apagar", ids }); return !ids.length; });
+    const gp = grampos(ts); ts = ts.filter(t => !gp.usados.has(t));
     const fora = new Set(cmds.flatMap(c => c.ids || [])), antigas = velhas.filter(n => !fora.has(n.id));
-    const origem = new Map(ts.map(t => [passoFixo(t), t])), partes = acharBarras([...origem.keys()]);
-    const ps = partes.filter(p => !p.barra).sort((a, b) => a.b.x0 - b.b.x0), gs = agrupar(ps);
+    const origem = new Map(ts.map(t => [passoFixo(t), t])), partes = acharBarras([...origem.keys()]), tres = partes.filter(p => !p.barra && !p.nivel && ehTres(p.t) && (p.b.cy < -1 || p.b.cy > 5 || partes.some(q => q.barra && p.b.cx > q.b.x0 && p.b.cx < q.b.x1 && Math.abs(q.b.cy - p.b.cy) < 2.6)));
+    const ps = partes.filter(p => !p.barra && !tres.includes(p)).sort((a, b) => a.b.x0 - b.b.x0), gs = agrupar(ps);
     const saida = [], soltas = [], acids = [], pontos = [], marcas = [], hastes = [];
     for (const g of gs) {
       const nome = g.m.nome, tr = [...new Set(g.ps.map(p => origem.get(p.o)))], base = { tr, p: g.r.p, cl: nome, ts: g.ps.map(p => p.t) }; g.tr = tr;
@@ -161,6 +181,8 @@ const Leitor = (() => {
     }
     for (const s of soltas) if (!s.usada) {
       const { cx: x, cy: y } = s.g.b, n = saida.find(n => n.h && Math.abs(n.h.x - x) < 1.5 && y > n.h.y0 - .8 && y < n.h.y1 + .8), v = antigas.find(n => !n.pausa && Math.abs(n.x - x) < .9);
+      if (n && n.cabecas.some(c => Math.abs(c.y - y) < .45 && Math.abs(c.x - x) < .9)) continue; // retoque na mesma cabeca
+      if (n && s.g.b.w < .4) continue; // fiapo solto perto da haste
       if (n) n.cabecas.push({ x, y }); else if (v) cmds.push({ tipo: "somar", id: v.id, y }); else if (Math.max(s.g.b.w, s.g.b.h) < .55) pontos.push(s.g); else saida.push({ tipo: "nota", x, cabecas: [{ x, y }], op: { quarter: 1, half: 2.5, eighth: 2.5 }, incerta: true, pontos: 0, ...s.base });
     }
     const cab = () => [...saida.filter(n => n.tipo === "nota").flatMap(n => n.cabecas.map(c => ({ x: c.x, y: c.y, nova: n, c }))), ...antigas.filter(n => !n.pausa).map(n => ({ x: n.x, y: n.y, id: n.id }))];
@@ -185,31 +207,47 @@ const Leitor = (() => {
       const n = { acento: "accent", marcato: "strong-accent", arcoCima: "up-bow", arcoBaixo: "down-bow", fermata: "fermata", traco: "tenuto" }[nome];
       if (n && junto && Math.abs(junto.y - b.cy) < 6) cmds.push({ tipo: "artic", alvo: junto, nome: n }); else if (nome !== "traco" || (b.cy > -.6 && b.cy < 4.6)) estranhos.push(...g.tr);
     }
-    saida.sort((a, b) => a.x - b.x); ritmo(saida, ctx.livre);
+    saida.sort((a, b) => a.x - b.x);
+    for (const h of gp.r) { const l = cab().sort((a, b) => a.x - b.x), de = l.filter(c => c.x > h.x0 - 1.4)[0], ate = l.filter(c => c.x < h.x1 + 1).at(-1); if (de && ate && de.x < ate.x) cmds.push({ tipo: "grampo", de, ate, sentido: h.sentido }); }
+    for (const p of tres) { // o 3 vale para a barra em que esta, ou para as tres notas em volta dele
+      const n = saida.filter(n => n.grupo).sort((a, b) => Math.abs(a.x - p.b.cx) - Math.abs(b.x - p.b.cx))[0], g = n && saida.filter(x => x.grupo === n.grupo);
+      if (g && g.length === 3 && p.b.cx > g[0].x - .5 && p.b.cx < g[2].x + 1.2) { n.grupo.tres = true; continue; }
+      let m = null; for (let i = 0; i + 2 < saida.length; i++) { const d = Math.abs((saida[i].x + saida[i + 2].x) / 2 - p.b.cx); if (d < 2 && (!m || d < m.d) && !saida.slice(i, i + 3).some(x => x.grupo)) m = { d, i }; }
+      if (m) { const g = { tres: true, solto: true }; saida.slice(m.i, m.i + 3).forEach(x => x.grupo = g); } else estranhos.push(origem.get(p.o));
+    }
+    ritmo(saida, ctx.livre, ctx.simples !== false);
     return { cmds: [...cmds.filter(c => c.tipo === "apagar"), ...saida, ...cmds.filter(c => c.tipo !== "apagar")], estranhos: [...new Set(estranhos)] };
   }
   /** Escolhe os valores: o conjunto mais provavel que feche o compasso, ou o que cabe nele.
       As notas presas na mesma barra mudam juntas (uma barra a mais ou a menos). */
-  function ritmo(ns, livre) {
+  function ritmo(ns, livre, simples) {
     if (!ns.length) return;
-    const U = 256, dur = (t, p) => Math.round(Q[t] * (2 - 2 ** -p) * U), alvo = livre === undefined ? null : Math.round(livre * U);
-    const grupos = [...new Set(ns.map(n => n.grupo).filter(Boolean))].slice(0, 5); let geral = null;
+    const U = 6720, NQ = { 3: 2, 5: 4, 6: 4, 7: 4 }, dur = (t, p) => Math.round(Q[t] * (2 - 2 ** -p) * U), alvo = livre === undefined ? null : Math.round(livre * U);
     const base = new Map(ns.map(n => [n, Object.entries(n.op).sort((a, b) => a[1] - b[1])[0][0]]));
-    for (let c = 0; c < 3 ** grupos.length; c++) {
-      const muda = new Map(grupos.map((g, i) => [g, Math.floor(c / 3 ** i) % 3])); let est = new Map([[0, { k: [...muda.values()].reduce((s, d) => s + [0, 3.6, 3.6][d], 0), l: null }]]);
+    // cada barra: como esta, um nivel a mais, um a menos, ou quialtera
+    const grupos = [...new Set(ns.map(n => n.grupo).filter(Boolean))].slice(0, 5).map(g => {
+      const l = ns.filter(n => n.grupo === g), a = l.length, igual = new Set(l.map(n => base.get(n))).size === 1 && l.every(n => !n.pontos), o = [{ d: 0, k: g.tres ? 7 : 0 }];
+      if (!g.solto) o.push({ d: 1, k: 3.6 }, { d: -1, k: 3.6 }); if (NQ[a] && (igual || g.tres) && (g.tres || simples)) o.push({ d: 0, a, n: NQ[a], k: g.tres ? 0 : a === 6 ? 2.2 : 1.2 }); return { g, o, a, trio: NQ[a] && igual && simples && a !== 6 };
+    });
+    let geral = null; const total = grupos.reduce((s, g) => s * g.o.length, 1);
+    for (let c = 0; c < total; c++) {
+      const muda = new Map(); let r = c, k0 = 0, solto = 0; for (const g of grupos) { const o = g.o[r % g.o.length]; r = Math.floor(r / g.o.length); muda.set(g.g, o); k0 += o.k; if (g.trio && !o.a) solto = 1.5; }
+      let est = new Map([[0, { k: k0, l: null }]]);
       for (const n of ns) {
-        const d0 = muda.get(n.grupo) || 0, menor = Math.min(...Object.values(n.op)), op = [];
+        const o = muda.get(n.grupo), menor = Math.min(...Object.values(n.op)), op = [];
         for (let [t, k] of Object.entries(n.op)) if (k - menor < 5.5) {
-          if (d0) { const i = NIVEL.indexOf(t) + (d0 === 1 ? 1 : -1); if (i < 1 || i > 3) continue; t = NIVEL[i]; }
-          for (let p = 0; p <= 2; p++) { const d = Math.abs(p - n.pontos); if (d > 1 || (p > 1 && !n.pontos)) continue; op.push({ t, p, k: k - menor + (d ? (p < n.pontos ? 4 : 3.4) : 0) }); }
+          if (o?.d) { const i = NIVEL.indexOf(t) + o.d; if (i < 1 || i > 3) continue; t = NIVEL[i]; }
+          if (o?.a && t !== base.get(ns.find(x => x.grupo === n.grupo))) continue;
+          for (let p = 0; p <= (o?.a ? 0 : 2); p++) { const d = Math.abs(p - n.pontos); if (!o?.a && (d > 1 || (p > 1 && !n.pontos))) continue; op.push({ t, p, k: k - menor + (d ? (p < n.pontos ? 4 : 3.4) : 0), v: dur(t, p) * (o?.a ? o.n / o.a : 1) }); }
         }
-        const nx = new Map(); for (const [s, z] of est) for (const o of op) { const u = s + dur(o.t, o.p), k = z.k + o.k, v = nx.get(u); if (!v || k < v.k) nx.set(u, { k, o, l: z }); } est = nx;
+        const nx = new Map(); for (const [s, z] of est) for (const x of op) { const u = s + x.v, k = z.k + x.k, v = nx.get(u); if (!v || k < v.k) nx.set(u, { k, o: x, l: z }); } est = nx;
       }
-      for (const [s, z] of est) { const k = z.k + (alvo === null || s === alvo ? 0 : s < alvo ? 3 : 9); if (!geral || k < geral.k) geral = { k, z }; }
+      for (const [s, z] of est) { const k = z.k + (alvo === null || Math.abs(s - alvo) < 3 ? 0 : s < alvo ? 3 + solto : 9); if (!geral || k < geral.k) geral = { k, z, muda }; }
     }
+    if (!geral) { ns.forEach(n => { n.valor = base.get(n); n.alts = [n.valor]; n.duvida = true; }); return; }
     let m = geral.z;
     for (let i = ns.length - 1; i >= 0; i--) {
-      const n = ns[i], o = m.o; n.valor = o.t; n.pontos = o.p; m = m.l;
+      const n = ns[i], o = m.o, g = geral.muda.get(n.grupo); n.valor = o.t; n.pontos = o.p; m = m.l; if (g?.a) n.tup = { a: g.a, n: g.n, g: n.grupo };
       const l = Object.entries(n.op).sort((a, b) => a[1] - b[1]); n.alts = [...new Set([o.t, ...l.map(x => x[0])])].slice(0, 4);
       n.duvida = !!n.incerta || o.k > .7 || o.t !== base.get(n) || (l[1] && l[1][1] - l[0][1] < 1.2);
     }
