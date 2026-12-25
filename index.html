@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+<title>Partitura iPad</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icone-180.png">
+<link rel="icon" href="icone-180.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Partitura">
+<meta name="theme-color" content="#2b579a">
+<link rel="stylesheet" href="estilo.css">
+</head>
+<body>
+<header id="barra">
+  <button data-a="inicio" class="arq">Arquivo</button>
+  <span id="titulo"></span>
+  <span class="gr"><button data-a="desfazer" aria-label="Desfazer" title="Desfazer (Ctrl+Z)">↶</button><button data-a="refazer" aria-label="Refazer" title="Refazer (Ctrl+Y)">↷</button></span>
+  <span class="gr"><button data-a="tocar" id="btTocar" title="Tocar (Espaço)">▶ Tocar</button></span>
+  <span class="gr" id="vozes"><button data-voz="0" title="Voz 1 (Alt+1)">1</button><button data-voz="1" title="Voz 2 (Alt+2)">2</button><button data-voz="2" title="Voz 3 (Alt+3)">3</button><button data-voz="3" title="Voz 4 (Alt+4)">4</button></span>
+  <span class="gr"><button data-a="menos" aria-label="Diminuir a pauta">A−</button><button data-a="mais" aria-label="Aumentar a pauta">A+</button></span>
+  <span class="gr"><button data-a="pautas">Pautas</button><button data-a="inserir">Inserir</button></span>
+  <span class="gr"><button data-a="mouse" id="btMouse" title="Também escrever com o dedo ou o mouse">✎ Dedo</button><button data-a="keypad" id="btKeypad">Keypad</button></span>
+  <button data-a="enviar" class="forte">Enviar ao PC</button>
+</header>
+<main id="area"><div id="folha"></div></main>
+<canvas id="tinta"></canvas>
+<div id="keypad" hidden></div>
+<div id="aviso" role="status"></div>
+<dialog id="dlg"></dialog>
+<input type="file" id="arquivo" hidden>
+<script src="verovio.js"></script>
+<script src="icones.js"></script>
+<script src="modelo.js"></script>
+<script src="tinta.js"></script>
+<script src="arquivos.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
