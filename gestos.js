@@ -62,6 +62,7 @@ function tocouDedo(d, t) {
   const S = a.q.S, fora = a.y < a.q.topo - 3 * S || a.y > a.q.topo + 7 * S || a.x > a.q.x1 + S, iP = pautasVis().findIndex(x => x.p === a.q.p && x.s === a.q.s);
   if (carimbo) { const id = notaPerto(a); if (id) usarCarimbo(id); return; }
   if (clip?.tipo === "notas" && colando) { colarEm(p); return; }
+  if (toques.length === 1 && Revisor.toca(p, d.x, d.y)) return;
   if (toques.length === 1 && (campoPerto(d.x, d.y) || (soltarLaco(), dedoNoSinal(d, p)))) return;
   if (toques.length >= 2 && fora) { desmarcar(); return; }
   if (toques.length >= 3 && a.x < a.q.ini) { selB = { i0: iP, i1: iP, m0: 0, m1: P.total - 1 }; sel = []; marcar(); return; } // tres toques na clave: a pauta toda
