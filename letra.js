@@ -85,7 +85,9 @@ const LetraCaneta = (() => {
   const anda = p => { const u = vivo.at(-1); if (Math.hypot(p.x - u.x, p.y - u.y) > .4 / z) vivo.push(p); };
   function sobe(tipo) { const t = vivo; vivo = null; const b = Rede.caixa([t]), mini = b.w < 5 / z && b.h < 5 / z;
     if (mini && !ts.length) { const g = silabaEm(b.cx, b.cy); if (g) return opcoes(g); if (tipo === "pen") toqueDuplo({ x: b.cx, y: b.cy }, t); return; }
-    if (mini) { if (tipo === "pen" && toqueDuplo({ x: b.cx, y: b.cy }, t)) return; } else ultPonta = null; if (!ts.length) { const d = dona(b); if (d) prende(d, b); } ts.push(t); if (remenda()) return; agenda(); barra(); }
+    // o corpinho do i e o pingo, feitos depressa, nao sao os dois toques da borracha: esses vem no mesmo ponto e longe da tinta
+    const S0 = ancora?.ref.S || 9, noMeio = mini && (ts.some(x => { if (x === ultPonta?.t) return false; const c = Rede.caixa([x]); return Math.max(c.x0 - b.x1, b.x0 - c.x1) < 1.8 * S0 && Math.max(c.y0 - b.y1, b.y0 - c.y1) < 1.5 * S0; }) || !!ultPonta?.t && Math.abs(ultPonta.y - b.cy) > .3 * S0);
+    if (mini && !noMeio) { if (tipo === "pen" && toqueDuplo({ x: b.cx, y: b.cy }, t)) return; } else ultPonta = null; if (!ts.length) { const d = dona(b); if (d) prende(d, b); } ts.push(t); if (remenda()) return; agenda(); barra(); }
   function silabaEm(x, y) { let m = null; for (const a of alvosBorracha(["letra"])) { const d = Math.max(0, a.x0 - x, x - a.x1) + Math.max(0, a.y0 - y, y - a.y1); if (d < 7 / z && (!m || d < m.d)) m = { ...a, d }; } return m; }
 
   // ---------- conversao ----------

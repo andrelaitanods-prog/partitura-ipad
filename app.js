@@ -1044,6 +1044,6 @@ async function comecar() {
   (Rede.ensinar(cfg.meus), Letras.ensinar(cfg.meus), typeof LetraCaneta !== "undefined" && LetraCaneta.aprendeTudo()); larguraAntes = area.clientWidth; ajustarTela();
   navigator.storage?.persist?.();
   const u = localStorage.getItem("partitura-ultima"), r = u && await Arquivos.pegar(u).catch(() => null);
-  if (r) tentar(() => abrir(r.xml, r)); if (!P) janelaInicio(); Grupo.inicio();
+  if (r && !P) tentar(() => abrir(r.xml, r)); if (!P) janelaInicio(); Grupo.inicio(); // sem passar por cima do que ja foi aberto enquanto isto carregava
 }
 /* O registro do service worker e a troca de versao ficam em atualizar.js. */
