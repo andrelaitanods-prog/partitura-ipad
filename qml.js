@@ -346,6 +346,6 @@ const Qml = (() => {
     m.raiz = entrar(() => { const r = criar(ast, c0, h, { raiz: c0 }); h.kids.push(r); r.liga("width", () => h.val("width")); r.liga("height", () => h.val("height")); casa.replaceChildren(r.el); m.completa(); return r; }); if (!m.raiz) throw new Error(avisos.at(-1) || "o plugin nao abriu");
     m.rodar = () => entrar(() => m.raiz.chama("run")); m.sair = () => { fins.delete(depois); m.raiz.morre(); casa.replaceChildren(); }; m.avisos = avisos; m.px = m.raiz.px; return m;
   }
-  return { analisar, abrir, entrar, cru, itens, avisos, Obj };
+  return { limpar, analisar, abrir, entrar, cru, itens, avisos, Obj };
 })();
 if (typeof module !== "undefined") module.exports = Qml;

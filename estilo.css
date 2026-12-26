@@ -92,6 +92,8 @@ label.marca { display: flex; gap: 10px; align-items: center; padding: 8px 2px; }
 .cores { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 2px 18px; } .cores label { display: flex; align-items: center; gap: 12px; min-height: 46px; margin: 0; } .cores input[type=color] { width: 54px; height: 36px; padding: 2px; border: 1px solid var(--linha); border-radius: 8px; background: none; flex: none; }
 .temas button { display: inline-flex; align-items: center; gap: 8px; } .temas i { width: 22px; height: 22px; border-radius: 50%; border: 3px solid; flex: none; }
 
+.desenhando #folha :is(input, a, svg) { pointer-events: none !important; }
+
 /* ---- meus plugins (motor de QML) ---- */
 .plugin{position:fixed;inset:0;z-index:60;background:var(--fundo,#f4f5f8);display:flex;flex-direction:column;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
 .plugin[hidden]{display:none}.plugin.meia{top:auto;height:56%;border-top:2px solid var(--marca,#2b579a);box-shadow:0 -6px 24px #0003}
@@ -110,3 +112,24 @@ body.meiaPlugin{box-sizing:border-box;padding-bottom:56vh}body.meiaPlugin #keypa
 
 #letrabar small, #cifrabar small { font-size: 13px; line-height: 1.35; max-width: 330px; color: var(--texto); } #letrabar [data-v] { min-width: 44px; } #letrabar button:disabled, #cifrabar button:disabled { opacity: .45; }
 #letrabar button.on { color: var(--texto); font-weight: 700; }
+
+/* ---- menu flutuante do Dubois ---- */
+#dubois { position: fixed; left: calc(10px + env(safe-area-inset-left)); bottom: calc(12px + env(safe-area-inset-bottom)); z-index: 8; width: min(560px, calc(100vw - 20px)); max-height: min(56vh, 520px); display: flex; flex-direction: column; background: #fff; color: #33363d; border: 1px solid #b9c2cf; border-radius: 14px; box-shadow: 0 8px 28px #0004; overflow: hidden; }
+#dubois header { display: flex; align-items: center; gap: 6px; padding: 5px 6px 5px 12px; background: #2f7a23; color: #fff; touch-action: none; cursor: grab; flex: none; }
+#dubois header button { background: #ffffff26; border: 0; color: #fff; min-height: 38px; font-weight: 600; }
+#dubois header [data-v=licoes] { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
+#dubois header button.on { background: #fff; color: #2f7a23; } #dubois header span { white-space: nowrap; color: #ffe08a; font-weight: 600; }
+#dubois nav { display: flex; gap: 5px; padding: 7px 8px 4px; flex-wrap: wrap; flex: none; } #dubois nav button { flex: 1 1 auto; background: #fff; color: #33363d; padding: 0 9px; }
+#dubois nav .forte { background: #2f7a23; border-color: #2f7a23; color: #fff; font-weight: 700; } #dubois nav .pede { box-shadow: 0 0 0 3px #ffd75e; }
+#dubois .fala { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin: 3px 8px 8px; padding: 6px 10px; border-radius: 9px; background: #eef1f5; flex: none; }
+#dubois .fala.n2 { background: #ffdfe0; color: #a01818; } #dubois .fala.n1 { background: #fff1c4; color: #714a00; } #dubois .fala.n0 { background: #e2f5dc; color: #245f1b; }
+#dubois .fala i, #dubois .licoes i { color: #946000; font-style: normal; } #dubois .fala button { min-height: 34px; background: #fff; color: #33363d; }
+#dubois .corpo { overflow: auto; -webkit-overflow-scrolling: touch; padding: 0 10px 10px; min-height: 0; }
+#dubois .texto { user-select: text; -webkit-user-select: text; } #dubois .texto a { color: #1c5fa8; } #dubois .texto h2 { font-size: 18px; margin: 8px 0 4px; } #dubois .texto h3 { font-size: 15px; margin: 8px 0 4px; } #dubois .texto p { margin: 5px 0; } #dubois .texto table { width: 100%; border-collapse: collapse; }
+#dubois.min nav, #dubois.min .fala, #dubois.min .corpo { display: none; } #dubois.min { width: auto; }
+#dubois .etapas { display: flex; flex-wrap: wrap; gap: 5px; } #dubois .etapas button { border: 2px solid var(--c); background: #fff; color: #33363d; padding: 0 8px; font-size: 13px; } #dubois .etapas button.on { background: #33363d; color: #fff; }
+#dubois .licoes { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 6px; margin-top: 9px; } #dubois .licoes button { display: flex; flex-direction: column; align-items: flex-start; padding: 5px 9px; background: #fff; color: #33363d; min-height: 50px; } #dubois .licoes button.on { border: 2px solid #2f7a23; background: #e6f7e1; } #dubois .licoes i { font-size: 12px; }
+#dubois .cartao { display: flex; gap: 8px; align-items: stretch; } #dubois .cartao > div { flex: 1; border-left: 5px solid #6b8fb5; padding: 2px 0 2px 10px; cursor: pointer; } #dubois .cartao.n2 > div { border-color: #d42626; } #dubois .cartao.n1 > div { border-color: #f0a800; }
+#dubois .cartao > button { background: #fff; color: #33363d; font-size: 24px; min-width: 44px; } #dubois .cartao p { margin: 3px 0; } #dubois em { display: inline-block; font-style: normal; font-size: 12px; font-weight: 600; padding: 1px 7px; border-radius: 9px; background: #46505e; color: #fff; } #dubois .cartao.n2 em { background: #b92020; }
+#dubois .dica { background: #e6f7e1; color: #245f1b; border-radius: 7px; padding: 5px 8px; font-weight: 600; } #dubois .conta { display: block; text-align: center; margin-top: 5px; color: #59616d; }
+.pisca { position: absolute; border-radius: 6px; background: #ffd75e66; box-shadow: 0 0 0 2px #e0a500; pointer-events: none; animation: pisca 1.8s ease-out forwards; } @keyframes pisca { 60% { opacity: 1; } to { opacity: 0; } }

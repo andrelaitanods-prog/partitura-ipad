@@ -36,6 +36,7 @@ const LetraCaneta = (() => {
   /** Este traco do Lapis e letra de musica? Fica embaixo da pauta, onde ja ha notas, longe da tinta de notas. Na duvida entra; julga() decide depois. */
   function quer(t, mini) {
     const b = Rede.caixa([t]), d = dona(b); if (!d) return false; const S = d.q.S, y0 = d.l.div.offsetTop + d.q.topo + 4 * S;
+    if (vi > 0 && !ts.length && b.y0 < y0 + 4 * S && !linhasDoVerso(d.l, d.q).some(k => b.cy > k.y0 - .5 * S)) return false; // na voz 2, embaixo da pauta e lugar de nota
     const baixo = naDeBaixo(b, d); if (ts.length && perto(b, S) && !(baixo && !ts.some(q => { const k = Rede.caixa([q]); return k.x0 < b.x1 + .8 * S && k.x1 > b.x0 - .8 * S; }))) {
       if (b.h > 2.2 * S && b.w < .9 * S && b.y0 < y0 - .1 * S) { const v = ts.filter(q => { const k = Rede.caixa([q]); return k.x0 < b.x1 + 1.2 * S && k.x1 > b.x0 - 1.2 * S; }); if (v.length && ts.length < 4) { ts = ts.filter(q => !v.includes(q)); devolve(v); agenda(); return false; } } // era uma nota grave: a haste entra na pauta
       ts.push(t); agenda(); return true; }
@@ -46,12 +47,17 @@ const LetraCaneta = (() => {
   const prende = (d, b) => { const x = b.cx - d.l.div.offsetLeft, q = geo(d.l).pautas.filter(k => k.p === d.q.p && k.s === d.q.s).reduce((m, k) => Math.abs((k.x0 + k.x1) / 2 - x) - (k.x1 - k.x0) / 2 < Math.abs((m.x0 + m.x1) / 2 - x) - (m.x1 - m.x0) / 2 ? k : m); ancora = { p: q.p, s: q.s, m: q.m, ref: refDe(d.l, q) }; };
   /** A partitura mudou de lugar: a tinta vai junto. */
   function remapeia() { if (!ts.length || !ancora) return; const k = pautaDe(ancora.p, ancora.s, ancora.m); if (!k) return; const n = refDe(k.l, k.q), v = ancora.ref; ancora.ref = n; const dx = n.x0 - v.x0, dy = n.topo - v.topo; if (Math.abs(dx) + Math.abs(dy) < .5) return; for (const t of ts) for (const p of t) { p.x += dx; p.y += dy; } }
+  /** Cada pedaco da tinta e uma cabeca com a sua haste, e o conjunto nao forma palavra: sao notas. */
+  function soNotas(c, L) {
+    const g = []; for (const t of [...c].sort((x, y) => Rede.caixa([x]).x0 - Rede.caixa([y]).x0)) { const k = Rede.caixa([t]), u = g.at(-1); if (u && k.x0 < u.x1 + .3) { u.l.push(t); u.x1 = Math.max(u.x1, k.x1); } else g.push({ l: [t], x1: k.x1 }); }
+    if (g.length < 2 && !vi || L.some(u => u.t.length > 1 && Canto.conhece(u.t))) return false;
+    return g.every(u => { const k = Rede.caixa(u.l); if (u.l.length > 3 || k.h < 1.7 || k.w > 2.2) return false; const r = Leitor.ler(u.l, { notas: [], livre: 4, simples: true }); return !r.estranhos.length && r.cmds.length === 1 && r.cmds[0].tipo === "nota"; }); }
   /** letra, dinamica, texto (cresc., dolce) ou nota. */
   function julga(tinta, L) {
     const b = Rede.caixa(tinta), d = dona(b); if (!d) return "nota"; const x = b.cx - d.l.div.offsetLeft, q = geo(d.l).pautas.find(k => k.p === d.q.p && k.s === d.q.s && x >= k.x0 && x < k.x1) || d.q, r = refDe(d.l, q), c = tinta.map(t => Leitor.endireitar(t.map(p => ({ x: (p.x - r.x0) / r.S, y: (p.y - r.topo) / r.S }))));
     const fila = linhasDoVerso(d.l, d.q).some(k => b.cy > k.y0 - .5 * r.S && b.cy < k.y1 + 1.2 * r.S); // na mesma altura da letra ja escrita: e a continuacao dela
     const s = Letras.separar(c); if (tinta.length < 7 && s.achadas.length && !s.resto.length && !s.duvidas.length && s.achadas.every(o => o.nota > (fila ? .9 : .7))) { L = L || Canto.ler(tinta); if (!(L.length === 1 && L[0].nota > .6 && s.achadas[0].nota < .9 && Canto.conhece(L[0].t))) return "dinamica"; }
-    L = L || Canto.ler(tinta); if (!L.length) return "nota"; if (fila) return "letra"; const media = L.reduce((a, u) => a + u.nota, 0) / L.length;
+    L = L || Canto.ler(tinta); if (!L.length) return "nota"; if (fila) return "letra"; if (soNotas(c, L)) return "nota"; const media = L.reduce((a, u) => a + u.nota, 0) / L.length;
     if (!L.marcas && L.length < 4) { const o = Texto.linhas(c).find(o => o.ts.length === c.length && !o.bpm); if (o?.texto && o.nota > .42 && !o.texto.split(/[ .]+/).filter(Boolean).every(w => Canto.conhece(w)) && (o.nota > media || !Canto.conhece(L.map(u => u.t).join("")))) return "texto"; }
     if (L.length < 3 && media < .16) return "nota";
     if (L.length === 1 && c.length < 3 && !linhasDoVerso(d.l, d.q).length) { const k = Rede.classificar(c), i = k.p.indexOf(Math.max(...k.p)), n = Rede.CLASSES[i], vogal = /^[aeoéóêôáàiuy]$/i.test(L[0].t);
@@ -168,5 +174,7 @@ const LetraCaneta = (() => {
   const aprendeTudo = () => { Canto.ensinar(cfg.meus, cfg.palavras, cfg.vizinhas); Cifra.ensinar(cfg.meus); }; aprendeTudo();
   /** A borracha tambem apaga a tinta que ainda nao virou letra. */
   function apaga(p, R) { const n = ts.length; ts = ts.filter(t => !t.some((q, i) => { const a = t[i - 1] || q, L = Math.hypot(q.x - a.x, q.y - a.y), u = L ? Math.max(0, Math.min(1, ((p.x - a.x) * (q.x - a.x) + (p.y - a.y) * (q.y - a.y)) / L / L)) : 0; return Math.hypot(a.x + (q.x - a.x) * u - p.x, a.y + (q.y - a.y) * u - p.y) < R; })); return ts.length !== n; }
-  return { confirma, quer, julga, remapeia, apaga, agenda, silabaEm, opcoes, tira: t => { ts = ts.filter(x => x !== t); }, volta: () => { if (!ts.length) return false; ts.pop(); agenda(); pintar(); barra(); return true; }, longe: p => { if (!ts.length) return false; const S = ancora?.ref.S || 9; return !perto({ x0: p.x, x1: p.x, cx: p.x, cy: p.y }, S, 12); }, get ancora() { return ancora; }, desce, anda, sobe, converte, pinta, barra, fala, corrigiu, aprendeTudo, larga: () => { vivo = null; }, get vivo() { return vivo; }, get tinta() { return ts; }, sai: () => { converte(); barra(); }, abriu: () => { ts = []; lidas.clear(); aberta = null; clearTimeout(relogio); barra(); } };
+  return { soNotas, confirma, quer, julga, remapeia, apaga, agenda, silabaEm, opcoes, tira: t => { ts = ts.filter(x => x !== t); }, volta: () => { if (!ts.length) return false; ts.pop(); agenda(); pintar(); barra(); return true; }, longe: p => { if (!ts.length) return false; const S = ancora?.ref.S || 9; return !perto({ x0: p.x, x1: p.x, cx: p.x, cy: p.y }, S, 12); }, get ancora() { return ancora; }, desce, anda, sobe, converte, pinta, barra, fala, corrigiu, aprendeTudo, larga: () => { vivo = null; }, get vivo() { return vivo; }, get tinta() { return ts; }, sai: () => { converte(); barra(); }, abriu: () => { ts = []; lidas.clear(); aberta = null; clearTimeout(relogio); barra(); } };
 })();
+/** Voz em que se escreve notas agora; com o compasso dela ja completo, volta a ser 0: ali um p e dinamica. */
+Letras.voz = () => { const b = ativo || blocos.at(-1); if (!vi || !P || !b || b.m >= P.total) return vi; const { d, evs } = eventos(b.p, b.m, b.s, vi); return evs.reduce((s, e) => s + (P.ehVaga(e) ? 0 : e.dur), 0) >= d.len - 1 ? 0 : vi; };

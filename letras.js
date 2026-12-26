@@ -25,6 +25,8 @@ const Letras = (() => {
   }
   /** Separa as dinamicas do resto. Devolve {achadas: [{nome, x, acima, ts, partes}], duvidas: [{x, acima, ts}], resto}.
       O f e alto: quase sempre encosta na pauta. Tinta que entra nela (solta) so vale com letra bem reconhecida e que nao seja so p, igual a uma nota. */
+  /** Escrevendo na voz 2, 3 ou 4, cabeca com haste para baixo e nota, e nao p: so uma sigla de letras juntas, ou bem embaixo, e dinamica. voz(): 0 = voz 1. */
+  const eNota = (g, w) => api.voz() > 0 && g.z > 0 && g.b.y0 < 8 && (/^p+$/.test(w.nome) && (w.nome.length < 2 || g.b.w > 1.9 * w.nome.length) || (w.nome === "f" && w.nota < .9));
   function separar(ts) {
     const zona = b => b.h > 8 || b.w > 7 ? 0 : b.cy > 4.7 && b.y0 > 3 && b.y1 < 17 ? 1 : b.cy < -.9 && b.y1 < .7 && b.y0 > -11 ? -1 : b.cy > 3 && b.y0 > 1 && b.y1 > 5 && b.y1 < 17 ? 2 : 0; // acima, a haste com colchete parece um f: la a letra nao pode encostar na pauta
     const l = ts.map(t => ({ t, b: R.caixa([t]) })).map(x => ({ ...x, z: zona(x.b) })), grupos = [], pega = (g, x) => { g.l.push(x); g.b = R.caixa(g.l.map(y => y.t)); if (Math.abs(x.z) !== 1) g.solto = true; };
@@ -35,10 +37,11 @@ const Letras = (() => {
     const achadas = [], duvidas = [], usados = new Set();
     for (const g of grupos) { if (g.b.h < .7) continue; let tr = g.l.map(x => x.t), w = palavra(tr);
       if (w && /^[fp]/.test(w.nome)) { const viz = l.filter(x => !x.z && !g.l.includes(x) && x.b.x1 > g.b.x0 - 1.2 && x.b.cx < g.b.x0 + .3 && x.b.h < 2.2 && g.z > 0 && x.b.cy > 2.6).map(x => x.t), w2 = viz.length && viz.length < 4 && palavra([...viz, ...tr]); if (w2 && w2.nota > .8 && /^m/.test(w2.nome)) { w = w2; tr = [...viz, ...tr]; } } // o m ficou dentro da pauta
+      if (w && eNota(g, w)) continue;
       const base = { x: g.b.cx, x0: g.b.x0, y1: g.b.y1, acima: g.z < 0, solto: g.solto, ts: tr };
       if (w && (g.solto ? w.nota > .75 && /[fsz]/.test(w.nome) : w.nota > .55)) achadas.push({ ...base, nome: w.nome, nota: w.nota, partes: w.partes }); else if (w && !g.solto && w.nota > .35) duvidas.push(base); else continue; tr.forEach(t => usados.add(t)); }
     return { achadas, duvidas, resto: ts.filter(t => !usados.has(t)) };
   }
-  return { LETRAS, PALAVRAS, carregar, classificar, ensinar, palavra, separar };
+  const api = { LETRAS, PALAVRAS, carregar, classificar, ensinar, palavra, separar, voz: () => 0 }; return api;
 })();
 if (typeof module !== "undefined") module.exports = Letras; if (typeof window !== "undefined") window.Letras = Letras;

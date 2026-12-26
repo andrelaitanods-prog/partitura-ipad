@@ -105,7 +105,8 @@ const Livre = (() => {
     risca(c, b, corDe(b), w, Array.from({ length: 26 }, (_, i) => ({ x: 7 + i * 1.6, y: 12 - 5 * Math.sin(i / 25 * Math.PI * 2), f: .15 + .6 * Math.sin(i / 25 * Math.PI) })));
   }
   function barra() {
-    const e = $("#pinceis"), liga = !!P && ferr === "livre"; e.hidden = !liga; if (!liga) return; const cor = corDe(op.b), dela = !CORES.some(c => c[0] === cor);
+    const e = $("#pinceis"), liga = !!P && ferr === "livre"; e.hidden = !liga; document.body.classList.toggle("desenhando", liga); // so desenha por cima: nada embaixo recebe toque
+    if (!liga) return; const cor = corDe(op.b), dela = !CORES.some(c => c[0] === cor);
     e.innerHTML = `<div class="gr">${Object.entries(PINCEIS).map(([k, [n]]) => `<button data-b="${k}" class="${!borracha && k === op.b ? "on" : ""}" aria-pressed="${!borracha && k === op.b}"><canvas></canvas>${n}</button>`).join("")}<button data-l="borracha" class="${borracha ? "on" : ""}" aria-pressed="${borracha}"><i class="bor"></i>Borracha</button></div>
       <div class="gr cor">${CORES.map(([c, n]) => `<button data-c="${c}" class="${c === cor ? "on" : ""}" aria-label="${n}" title="${n}" style="--c:${tinta(c)}"></button>`).join("")}<label class="${dela ? "on" : ""}" title="Outra cor" style="--c:${dela ? cor : op.dela}"><input type="color" value="${dela ? cor : op.dela}" aria-label="Outra cor"></label></div>
       <div class="gr"><label class="tam">Espessura<input type="range" min="0" max="100" value="${Math.round(Math.sqrt((tamDe(op.b) - .06) / 2.94) * 100)}"></label><button data-l="ver">${op.oculto ? "Mostrar" : "Esconder"}</button><button data-l="limpar">Limpar</button><button data-l="fechar" class="forte">Pronto</button></div>`;

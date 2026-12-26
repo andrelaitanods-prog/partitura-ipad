@@ -25,8 +25,8 @@ function dedoDesce(e) {
   cancelAnimationFrame(solta); if (idCaneta !== null && !cfg.dedo) return; if (performance.now() - ultCaneta < 250 && e.pointerType === "touch") return; // palma logo depois do Pencil
   if (dedos.size >= 3) return; try { area.setPointerCapture(e.pointerId); } catch { /* evento simulado */ }
   dedos.set(e.pointerId, { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, t: performance.now(), g: Math.max(e.width || 0, e.height || 0), sh: e.shiftKey, mouse: e.pointerType === "mouse" });
-  clearTimeout(segura); const m = meio(); gest = { n: Math.max(dedos.size, gest?.n || 0), m0: m, m, z0: z, mexeu: gest?.mexeu && dedos.size > 1, v: [], alca: dedos.size === 1 ? alcaEm(e.clientX, e.clientY) : null, t: gest?.t || performance.now() };
-  if (dedos.size === 1 && !gest.alca) { const x = e.clientX, y = e.clientY; if (!(tintaAberta() && temCaneta)) segura = setTimeout(() => { if (gest && !gest.mexeu && dedos.size === 1) { gest.menu = true; menuEm(x, y); } }, 500); }
+  clearTimeout(segura); const m = meio(); gest = { n: Math.max(dedos.size, gest?.n || 0), m0: m, m, z0: z, mexeu: gest?.mexeu && dedos.size > 1, v: [], alca: dedos.size === 1 && ferr !== "livre" ? alcaEm(e.clientX, e.clientY) : null, t: gest?.t || performance.now() };
+  if (dedos.size === 1 && !gest.alca) { const x = e.clientX, y = e.clientY; if (ferr !== "livre" && !(tintaAberta() && temCaneta)) segura = setTimeout(() => { if (gest && !gest.mexeu && dedos.size === 1) { gest.menu = true; menuEm(x, y); } }, 500); }
 }
 function dedoMove(e) {
   const d = dedos.get(e.pointerId); if (!d || !gest) return; d.x = e.clientX; d.y = e.clientY; const m = meio();
@@ -48,11 +48,13 @@ function deslizar(vx, vy) { let u = performance.now(); const f = a => { const dt
 /** Tres dedos: esquerda desfaz, direita refaz, juntar copia, abrir cola, tocar mostra os comandos. */
 function tresDedos(g, t) {
   if (g.feito) return; g.feito = true; const dx = g.m.x - g.m0.x, r = g.m.r / (g.m0.r || 1);
+  if (ferr === "livre") { if (Math.abs(dx) > 50) (dx < 0 ? desfazer : refazer)(); return; }
   if (r < .72) copiar(); else if (r > 1.35) colar(); else if (dx < -50) desfazer(); else if (dx > 50) refazer(); else if (t - g.t < 500) { barraFixa = !barraFixa; comandos(); }
 }
 /** O dedo tocou num compasso sem tinta, e a caneta ja parou: nao e a palma. */
 function dedoLonge(d) { const o = folha.getBoundingClientRect(), a = alvo((d.x - o.left) / z, (d.y - o.top) / z); return !!a && !blocos.some(b => b.ts.length && b.m === a.q.m && b.p === a.q.p && b.s === a.q.s); }
 function tocouDedo(d, t) {
+  if (ferr === "livre") { fecharMenu(); return; } // desenhando, o dedo so rola e da zoom
   toques = toques.filter(q => t - q.t < 380 && Math.hypot(q.x - d.x, q.y - d.y) < 30); toques.push({ t, x: d.x, y: d.y });
   if (tintaAberta() && temCaneta && !(t - ultCaneta > 1200 && dedoLonge(d))) return; // com o Pencil em uso, quem fecha o compasso e o Pencil (a palma nao pode converter)
   if (tintaAberta()) { if (blocos.some(b => b.ts.length && !b.ruim)) { entender(false); return; } }
