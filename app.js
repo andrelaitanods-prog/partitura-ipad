@@ -34,7 +34,7 @@ function montar() {
   fechar(P.total);
   for (const id of ["cursor", "tocando"]) { const c = document.createElement("div"); c.id = id; c.hidden = true; folha.append(c); }
   linhas.forEach(l => obs.observe(l.div));
-  desenhar(linhas[0]); marcar(); if (blocos.length) remapear();
+  desenhar(linhas[0]); marcar(); LetraCaneta.remapeia(); if (blocos.length) remapear();
 }
 const obs = new IntersectionObserver(es => { for (const e of es) if (e.isIntersecting && !e.target._l.feita) { desenhar(e.target._l); marcar(); } }, { root: area, rootMargin: "500px" });
 
@@ -67,7 +67,7 @@ function remontar() { const x = area.scrollLeft, y = area.scrollTop; montar(); l
 function atualizar(ms) {
   if (linhas.at(-1).b !== P.total) remontar();
   else for (const l of linhas) if (l.feita && ms.some(m => m >= l.a && m < l.b)) desenhar(l);
-  marcar(); if (blocos.length) remapear(); if (selB) { selB.m1 = Math.min(selB.m1, P.total - 1); if (selB.m0 >= P.total) selB = null; } pintar(); guardarLogo();
+  marcar(); LetraCaneta.remapeia(); if (blocos.length) remapear(); if (selB) { selB.m1 = Math.min(selB.m1, P.total - 1); if (selB.m0 >= P.total) selB = null; } pintar(); guardarLogo();
 }
 function mudou(fn, ms) {
   const antes = P.pilha.length, r = tentar(fn);
@@ -356,7 +356,7 @@ function pontas() {
 function ligar2() { const p = pontas(); if (!p) return avisar("Escolha as notas da ligadura."); const e = mudou(() => P.ligaduraExpressao(...p)); if (e) avisar(e); }
 function grampo(tipo) { const p = pontas(); if (!p) return avisar("Escolha a primeira e a última nota."); mudou(() => P.grampo(...p, tipo)); }
 function desfazer() {
-  fecharOpcoes(); if (ativo?.ts.length) { ativo.ts.pop(); ativo.ruim = false; pintar(); botaoPronto(); return; } // com tinta aberta, tira o ultimo traco
+  fecharOpcoes(); if (LetraCaneta.volta()) { botaoPronto(); return; } if (ativo?.ts.length) { ativo.ts.pop(); ativo.ruim = false; pintar(); botaoPronto(); return; } // com tinta aberta, tira o ultimo traco
   const t = P.desfazer(); mudou.u = P.pilha.at(-1); if (t) { if (t.tudo) montar(); else atualizar(tocados(t)); guardarLogo(); }
   if (t?.tinta && !blocos.some(b => b.p === t.tinta.p && b.s === t.tinta.s && b.m === t.tinta.m)) { blocos.push(ativo = { ...t.tinta, ts: t.tinta.ts }); sel = []; marcar(); remapear(); avisar("A tinta voltou. Corrija e toque em Pronto."); } // a tinta volta
 }
@@ -405,7 +405,7 @@ function remapear() {
 }
 function botaoPronto() {
   let b = $("#pronto"); if (!b) { b = document.createElement("button"); b.id = "pronto"; b.onclick = () => entender(b.classList.contains("ruim")); }
-  const alvo = ativo || blocos.at(-1); if (!alvo || !alvo.ts.length) { b.remove(); return; }
+  const alvo = ativo || blocos.at(-1) || (ferr !== "letra" && LetraCaneta.tinta.length ? { ts: LetraCaneta.tinta, ref: LetraCaneta.ancora?.ref } : null); if (!alvo?.ref) { b.remove(); return; } if (!alvo || !alvo.ts.length) { b.remove(); return; }
   if (b.parentNode !== folha) folha.append(b);
   b.textContent = alvo.ruim ? "Converter mesmo assim" : "✓ Pronto"; b.classList.toggle("ruim", !!alvo.ruim);
   Object.assign(b.style, { left: Math.max(4, Math.min(folha.clientWidth - 190, alvo.ref.x1 - 96)) + "px", top: Math.max(2, alvo.ref.topo - 6.4 * alvo.ref.S - 20) + "px" });
@@ -431,8 +431,14 @@ area.addEventListener("pointerdown", e => {
   if (ferr === "borracha") { riscados = { alvos: alvosBorracha(), sai: new Set(), p, ini: p, r: Math.max(8 / z, Math.min(.6 * 18 * cfg.escala / 100, 16 / z)) }; apagarEm(p); return; }
   const n = sel.length && !tintaAberta() && notaEm(p.x, p.y, .9, .7); if (n && sel.includes(n)) { arrasto = { y: p.y, S: alvo(p.x, p.y).q.S, d: 0, id: n, ini: p, laco: ferr === "laco" && caixaDoLaco() }; return; } // arrastar o que esta escolhido
   if (ferr === "laco") { const c = caixaDoLaco(); if (c && p.x > c.x0 && p.x < c.x1 && p.y > c.y0 && p.y < c.y1) { arrasto = { y: p.y, S: alvo(p.x, p.y).q.S, d: 0, id: sel[0], laco: c, ini: p }; return; } lacoPts = [p]; selB = null; pintar(); return; }
-  const pega = pegavel(p), antes = blocos.length && ativo; escolherBloco(p); atual = [p]; if (pega) { atual.pega = pega; const t = atual; setTimeout(() => { if (atual === t && t.pega) comecarArrasto(); }, 300); } atual.saiu = !!antes && antes !== ativo; if (selB) { selB = null; comandos(); } pintar();
+  if (ferr === "lapis" && LetraCaneta.longe(p)) LetraCaneta.converte(); if (ferr === "lapis" && ativo?.ref && ativo.ts.length && !LetraCaneta.tinta.length && letraDepoisDasNotas(p)) entender(false);
+  const pega = LetraCaneta.tinta.length ? null : pegavel(p), antes = blocos.length && ativo; escolherBloco(p); atual = [p]; if (pega) { atual.pega = pega; const t = atual; setTimeout(() => { if (atual === t && t.pega) comecarArrasto(); }, 300); } atual.saiu = !!antes && antes !== ativo; if (selB) { selB = null; comandos(); } pintar();
 });
+/** Terminou as notas do compasso e foi escrever la embaixo: as notas sao lidas ja, para a letra ter onde cair. */
+function letraDepoisDasNotas(p) {
+  const r = ativo.ref, S = r.S, u = ativo.ts.at(-1).at(-1); if (p.y < r.topo + 5.8 * S || p.y > r.topo + 13 * S || (u.t && p.t && p.t - u.t < 700)) return false;
+  return ativo.ts.every(q => { const k = Rede.caixa([q]); return k.y0 < r.topo + 4.6 * S && Math.max(0, k.x0 - p.x, p.x - k.x1) + Math.max(0, k.y0 - p.y, p.y - k.y1) > 1.1 * S; });
+}
 /** O que esta sob a ponta e pode ser arrastado: nota, dinamica, texto ou crescendo. Nada, se ha tinta aberta neste compasso. */
 function pegavel(p) {
   if (ferr !== "lapis" || carimbo || colando) return null; const a = alvo(p.x, p.y); if (!a || blocos.some(b => b.ts.length && b.p === a.q.p && b.s === a.q.s && b.m === a.q.m)) return null;
@@ -513,11 +519,11 @@ const soltar = e => {
 /** Dois toques rapidos com a ponta do Pencil, no mesmo lugar: troca entre lapis e borracha. */
 const canetaExtra = () => Livre.vivo ? Livre : LetraCaneta.vivo ? LetraCaneta : null; // caneta que nao escreve notas
 let voltaLapis = "lapis";
-const ferramenta = f => { if (ferr === "letra" && f !== "letra") LetraCaneta.converte(); if (f === "borracha") voltaLapis = ferr === "letra" ? "letra" : "lapis"; if (f !== "laco" || ferr !== "laco") { soltarLaco(); colando = false; } ferr = (f === "livre" || f === "letra") && ferr === f ? "lapis" : f; if (P) { if (ferr === "laco" || ferr === "livre" || ferr === "letra") entender(false); if (ferr === "livre" || ferr === "letra") { sel = []; selB = null; entrada = false; } marcar(); } Livre.barra(); LetraCaneta.barra(); pintar(); };
+const ferramenta = f => { if (f !== "borracha" && f !== ferr && ferr !== "borracha") LetraCaneta.converte(); if (f === "borracha") voltaLapis = ferr === "letra" ? "letra" : "lapis"; if (f !== "laco" || ferr !== "laco") { soltarLaco(); colando = false; } ferr = (f === "livre" || f === "letra") && ferr === f ? "lapis" : f; if (P) { if (ferr === "laco" || ferr === "livre" || ferr === "letra") entender(false); if (ferr === "livre" || ferr === "letra") { sel = []; selB = null; entrada = false; } marcar(); } Livre.barra(); LetraCaneta.barra(); if (f !== "borracha") LetraCaneta.agenda(); pintar(); };
 let ultPonta = null;
 function toqueDuplo(p, t) {
   const S = 18 * cfg.escala / 100, u = ultPonta, agora = performance.now(); ultPonta = { x: p.x, y: p.y, q: agora, t }; if (!u || agora - u.q > 420 || Math.hypot(u.x - p.x, u.y - p.y) > Math.max(.7 * S, 9 / z)) return false;
-  ultPonta = null; for (const b of blocos) b.ts = b.ts.filter(x => x !== u.t); blocos = blocos.filter(b => b.ts.length); if (!blocos.includes(ativo)) ativo = null; fecharOpcoes(); sel = [];
+  ultPonta = null; LetraCaneta.tira(u.t); for (const b of blocos) b.ts = b.ts.filter(x => x !== u.t); blocos = blocos.filter(b => b.ts.length); if (!blocos.includes(ativo)) ativo = null; fecharOpcoes(); sel = [];
   ferramenta(ferr === "borracha" ? voltaLapis : "borracha"); avisar(ferr === "borracha" ? "Borracha. Dois toques voltam ao lápis." : ferr === "letra" ? "Letra." : "Lápis.", 1500); pintar(); botaoPronto(); return true;
 }
 function fimTraco(tipo) {
@@ -530,10 +536,11 @@ function fimTraco(tipo) {
   else if (atual) {
     const t = atual; atual = null; const b = Rede.caixa([t]), S = ativo?.ref?.S || 13, mini = b.w < Math.max(4.5 / z, .22 * S) && b.h < Math.max(4.5 / z, .22 * S);
     if (!mini) ultPonta = null; else if (tipo === "pen" && !carimbo && !colando && toqueDuplo({ x: b.cx, y: b.cy }, t)) return;
+    if (ferr === "lapis" && !carimbo && !colando && LetraCaneta.quer(t, mini)) { if (ativo && !ativo.ts.length) { blocos = blocos.filter(x => x !== ativo); ativo = null; } pintar(); botaoPronto(); return; }
     if (mini && !ativo?.ts.length) { // toque do Pencil sem tinta aberta
       const novo = ativo; blocos = blocos.filter(x => x !== novo); ativo = null; pintar(); botaoPronto(); const a = alvo(b.cx, b.cy);
       if (carimbo) { const id = a && notaPerto(a); if (id) usarCarimbo(id); return; } if (colando && clip) { colarEm({ x: b.cx, y: b.cy }); return; }
-      if (t.saiu) return; const n = notaEm(b.cx, b.cy, .75, .55); if (n) { selecionar(n); abrirOpcoes(n); return; }
+      if (t.saiu) return; const sb = LetraCaneta.silabaEm(b.cx, b.cy); if (sb) { LetraCaneta.opcoes(sb); return; } const n = notaEm(b.cx, b.cy, .75, .55); if (n) { selecionar(n); abrirOpcoes(n); return; }
       if (sel.length) { sel = []; marcar(); return; } if (!novo) return; // um pontinho perto de uma nota ainda pode ser ponto de aumento ou staccato
       if (!notaEm(b.cx, b.cy, 3, 3.4)) return; blocos.push(ativo = novo);
     } else if (mini && ativo.ref && Math.max(ativo.ref.topo - b.cy, b.cy - ativo.ref.topo - 4 * S) > 3 * S && !ativo.ts.some(q => { const k = Rede.caixa([q]); return Math.max(0, k.x0 - b.cx, b.cx - k.x1) + Math.max(0, k.y0 - b.cy, b.cy - k.y1) < 2.5 * S; })) { entender(false); return; } // toque fora: converte
@@ -565,7 +572,7 @@ function tocarFolha(p, somar) {
 // ---------- da tinta para as notas ----------
 /** Converte os blocos pendentes. Com forcar, aplica tambem o que passou do compasso, ate onde couber. */
 function entender(forcar, fica, voltas = 0) {
-  if (!P) return; const lista = blocos.filter(b => b.ts.length && b.ref && (forcar || !b.ruim)); ativo = null;
+  if (!P) return; if (!fica && !voltas) LetraCaneta.converte(); const lista = blocos.filter(b => b.ts.length && b.ref && (forcar || !b.ruim)); ativo = null;
   blocos = blocos.filter(b => b.ts.length); for (const b of lista) converter(b, forcar); if (!fica && voltas < 5 && lista.length && blocos.some(b => !lista.includes(b) && b.ts.length && b.ref && !b.ruim)) return entender(forcar, false, voltas + 1); pintar(); botaoPronto();
 }
 function converter(b, forcar, soVer) { // soVer: so diz se a tinta inteira ja e uma formula ou bandeirolas a mais
@@ -768,7 +775,7 @@ function alvosBorracha(so) {
   return r;
 }
 function apagarEm(p) {
-  riscados.p = p; (riscados.rastro ||= []).push(p); const R = riscados.r;
+  riscados.p = p; (riscados.rastro ||= []).push(p); const R = riscados.r; if (LetraCaneta.apaga(p, R)) riscados.tinta = true;
   for (const b of blocos) { const n = b.ts.length; b.ts = b.ts.filter(t => !t.some((q, i) => { const a = t[i - 1] || q, L = Math.hypot(q.x - a.x, q.y - a.y), u = L ? Math.max(0, Math.min(1, ((p.x - a.x) * (q.x - a.x) + (p.y - a.y) * (q.y - a.y)) / L / L)) : 0; return Math.hypot(a.x + (q.x - a.x) * u - p.x, a.y + (q.y - a.y) * u - p.y) < R; })); if (b.ts.length !== n) { b.ruim = false; riscados.tinta = true; } }
   for (const a of riscados.alvos) if (!riscados.sai.has(a) && !(a.t === "haste" && [...riscados.sai].some(x => x.grupo === a.grupo && x.ids.some(i => a.ids.includes(i)))) && (a.pts ? a.pts.some(q => Math.hypot(q.x - p.x, q.y - p.y) < R) : Math.hypot(Math.max(0, a.x0 - p.x, p.x - a.x1), Math.max(0, a.y0 - p.y, p.y - a.y1)) < R * .55)) { riscados.sai.add(a); a.g.classList.add("saindo"); }
   pintar();
@@ -975,7 +982,7 @@ function janelaInserir() {
 function janelaAjuda() {
   janela(`<h2>Como usar</h2><h3>Pencil</h3><ul><li><b>Escreva o compasso inteiro.</b> A pauta fica verde. Ela vira nota quando você escreve em outro compasso, toca fora com o Pencil ou toca em <b>Pronto</b>. Pode apoiar a mão.</li><li><b>Pauta laranja:</b> os tempos passaram do tamanho. Corrija a tinta e toque em Pronto.</li><li><b>Nota laranja:</b> fiquei em dúvida. Toque nela e escolha a certa.</li><li><b>Quiálteras:</b> junte as notas com a barra; se precisar, escreva um 3 em cima.</li><li><b>Fórmula de compasso:</b> escreva um número sobre o outro no começo do compasso (3/4, 6/8…).</li><li><b>Andamento e textos:</b> escreva Allegro, ♩ = 80, dolce, rit… fora da pauta.</li><li><b>Borracha rápida:</b> dois toques com a ponta do Pencil no mesmo lugar; mais dois voltam ao lápis.</li><li><b>Dinâmicas:</b> escreva p, pp, mp, mf, f, ff, sf, sfz… abaixo ou acima da pauta, fora das linhas.</li><li><b>Crescendo e diminuendo:</b> desenhe abaixo da pauta.</li><li><b>Arrastar:</b> ponha a ponta na cabeça da nota e puxe para cima ou para baixo: a nota passa por cada linha e espaço, com o nome e o som. Dinâmicas, textos e crescendos também andam; segure a ponta de um crescendo para esticá-lo.</li><li><b>Mais um traço na haste</b> muda colcheia em semicolcheia; a borracha na barra faz o contrário.</li><li><b>O compasso se acerta:</b> se você põe um ponto numa mínima, a mínima seguinte vira semínima. Tirar o ponto desfaz.</li></ul>
     <h3>Dedos</h3><ul><li><b>Um dedo</b> move a página; <b>dois dedos</b> aproximam e afastam.</li><li><b>Toque em qualquer coisa</b> para mudar: nota, dinâmica, texto, andamento, crescendo, ligadura, acidente, clave, armadura, fórmula, letra, cifra, título, autores e nome do instrumento.</li><li><b>Toque num compasso</b> para escolher; puxe as bolinhas azuis para pegar mais. Embaixo aparecem copiar, colar, transpor e o resto.</li><li><b>Toque e segure</b> no compasso, na barra de compasso, numa nota, acima ou abaixo da pauta: abre o menu daquele lugar.</li><li><b>Três dedos:</b> para a esquerda desfaz, para a direita refaz, juntar copia, abrir cola.</li><li><b>Três toques na clave</b> escolhem a pauta inteira; <b>dois toques</b> fora dela desmarcam.</li></ul>
-    <h3>Letra da música</h3><ul><li>Toque em <b>Letra</b> e escreva embaixo das notas. Quando você para, o app lê e põe cada sílaba na sua nota.</li><li><b>Hífen</b> entre as sílabas da mesma palavra: co - ra - ção. Se a letra for maior que o espaço das notas, pode seguir escrevendo: vale a ordem.</li><li><b>Unir sílabas</b> de palavras diferentes na mesma nota: desenhe um <b>U</b> embaixo, entre as duas (que‿a). Ou toque na sílaba e escolha <b>Unir</b>.</li><li>Sílaba <b>sublinhada em laranja</b> é dúvida. Toque nela para escolher outra opção ou digitar: o app aprende a sua letra com cada correção.</li></ul><h3>Borracha e laço</h3><ul><li><b>Borracha:</b> toque ou passe sobre tinta, notas, acidentes, pontos, ligaduras, dinâmicas ou o número da quiáltera.</li><li><b>Laço:</b> circule o que quiser (notas, dinâmicas, ligaduras, textos) e toque onde quer colar, quantas vezes precisar. Ou puxe a seleção para o lado: ela é copiada no lugar onde você soltar.</li></ul><h3>Escrever juntos</h3><ul><li>Toque em <b>Juntos</b>, crie a sala e mande o convite. Todos precisam estar com o app aberto. No app instalado, digite o código em vez de abrir o link.</li></ul><h3>Aplicações</h3><ul><li><b>Formatar partitura</b> e <b>Formatar partes</b> arrumam tudo pelas regras de Gould, como no MuseScore. <b>Ler partitura</b> manda um PDF ou foto para o PC ler.</li><li><b>Meus plugins</b>: os seus plugins do MuseScore (Hindemith, Dubois, Cherubini…) abrem aqui e escrevem nesta partitura. Na primeira vez, toque em <b>Trazer plugins</b> e escolha <b>Meus plugins.json</b> na pasta “Partitura iPad” do Google Drive. <b>Ver partitura</b> esconde o plugin sem fechar; <b>Metade</b> mostra os dois juntos.</li></ul><h3>MuseSounds</h3><ul><li>Toque em <b>Enviar ao PC</b> e salve na pasta “Partitura iPad” do Drive. Com a ponte ligada, o PC cria ao lado um arquivo “MuseSounds.mp3”. Abra esse arquivo aqui, em Arquivo → Abrir arquivo: o botão <b>Tocar</b> passa a usar esse som até você mudar a partitura.</li></ul>
+    <h3>Letra da música</h3><ul><li>Com o <b>Lápis</b> mesmo, escreva embaixo das notas. Quando você para uns 3 segundos (ou toca em <b>✓ Pronto</b>), cada sílaba vai para a sua nota. Escrevendo embaixo de um verso pronto, começa o verso seguinte.</li><li>O botão <b>Letra</b> serve para escolher o verso e escrever só letra, sem o app pensar em notas ou dinâmicas.</li><li><b>Hífen</b> entre as sílabas da mesma palavra: co - ra - ção. Se a letra for maior que o espaço das notas, pode seguir escrevendo: vale a ordem.</li><li><b>Unir sílabas</b> de palavras diferentes na mesma nota: desenhe um <b>U</b> embaixo, entre as duas (que‿a). Vale também depois, embaixo da letra já pronta. Ou toque na sílaba e escolha <b>Unir</b>.</li><li>Sílaba <b>sublinhada em laranja</b> é dúvida. Toque nela para escolher outra opção ou digitar: o app aprende a sua letra com cada correção.</li></ul><h3>Borracha e laço</h3><ul><li><b>Borracha:</b> toque ou passe sobre tinta, notas, acidentes, pontos, ligaduras, dinâmicas ou o número da quiáltera.</li><li><b>Laço:</b> circule o que quiser (notas, dinâmicas, ligaduras, textos) e toque onde quer colar, quantas vezes precisar. Ou puxe a seleção para o lado: ela é copiada no lugar onde você soltar.</li></ul><h3>Escrever juntos</h3><ul><li>Toque em <b>Juntos</b>, crie a sala e mande o convite. Todos precisam estar com o app aberto. No app instalado, digite o código em vez de abrir o link.</li></ul><h3>Aplicações</h3><ul><li><b>Formatar partitura</b> e <b>Formatar partes</b> arrumam tudo pelas regras de Gould, como no MuseScore. <b>Ler partitura</b> manda um PDF ou foto para o PC ler.</li><li><b>Meus plugins</b>: os seus plugins do MuseScore (Hindemith, Dubois, Cherubini…) abrem aqui e escrevem nesta partitura. Na primeira vez, toque em <b>Trazer plugins</b> e escolha <b>Meus plugins.json</b> na pasta “Partitura iPad” do Google Drive. <b>Ver partitura</b> esconde o plugin sem fechar; <b>Metade</b> mostra os dois juntos.</li></ul><h3>MuseSounds</h3><ul><li>Toque em <b>Enviar ao PC</b> e salve na pasta “Partitura iPad” do Drive. Com a ponte ligada, o PC cria ao lado um arquivo “MuseSounds.mp3”. Abra esse arquivo aqui, em Arquivo → Abrir arquivo: o botão <b>Tocar</b> passa a usar esse som até você mudar a partitura.</li></ul>
     <h3>Com o teclado</h3><ul><li><b>N</b> começa, <b>A–G</b> escreve. O <b>teclado numérico</b> é o keypad do Sibelius; os <b>números de cima</b> põem intervalos (Shift: para baixo). Sem teclado numérico, troque em Arquivo → Números de cima.</li><li><b>Shift + letra</b> soma ao acorde; <b>R</b> repete; <b>↑ ↓</b> mudam a altura e <b>Ctrl + ↑ ↓</b> a oitava.</li><li><b>S</b> ligadura, <b>H</b> crescendo, <b>Shift + H</b> diminuendo, <b>Ctrl + 3</b> tercina, <b>Ctrl + E</b> expressão, <b>Ctrl + L</b> letra, <b>Ctrl + K</b> cifra, <b>Ctrl + T</b> texto, <b>K</b> armadura, <b>Q</b> clave, <b>T</b> fórmula, <b>I</b> instrumentos, <b>W</b> partes, <b>X</b> haste.</li></ul><div class="fim"><button data-x="volta">Voltar</button></div>`, { volta: janelaInicio });
 }
 function janelaEnsinar() {

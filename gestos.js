@@ -19,7 +19,7 @@ for (const n of ["gesturestart", "gesturechange", "gestureend"]) document.addEve
 // ---------- dedos ----------
 const dedos = new Map(); let gest = null, solta = 0, segura = 0, toques = [], ultCaneta = 0;
 const meio = () => { const l = [...dedos.values()], n = l.length, x = l.reduce((s, d) => s + d.x, 0) / n, y = l.reduce((s, d) => s + d.y, 0) / n; return { x, y, r: l.reduce((s, d) => s + Math.hypot(d.x - x, d.y - y), 0) / n }; };
-const tintaAberta = () => blocos.some(b => b.ts.length);
+const tintaAberta = () => blocos.some(b => b.ts.length) || LetraCaneta.tinta.length > 0;
 function largarDedos() { dedos.clear(); gest = null; clearTimeout(segura); cancelAnimationFrame(solta); folha.style.willChange = ""; }
 function dedoDesce(e) {
   cancelAnimationFrame(solta); if (idCaneta !== null && !cfg.dedo) return; if (performance.now() - ultCaneta < 250 && e.pointerType === "touch") return; // palma logo depois do Pencil
