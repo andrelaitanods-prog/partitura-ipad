@@ -5,7 +5,7 @@
 const Canto = (() => {
   const R = typeof Rede !== "undefined" ? Rede : require("./rede.js"), CH = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZáàâãéêíóôõúç", IX = new Map([...CH].map((c, i) => [c, i]));
   const SEM = { á: "a", à: "a", â: "a", ã: "a", é: "e", ê: "e", í: "i", ó: "o", ô: "o", õ: "o", ú: "u", ç: "c" }, COM = {}; for (const c in SEM) (COM[SEM[c]] ||= []).push(c);
-  const K = { beta: .6, eps: .004, lam: .9, oov: 5, silaba: [1.3, 2.2, 3.6], nivel: [.9, 2.6, 3.6], raro: 5.3, semTraco: 3, feixe: 150, cola: 5, colaP: .4, qb: 9, qe: 1.3, lim: .6, mem: .8 };
+  const K = { beta: .6, eps: .004, lam: .9, oov: 5, silaba: [1.3, 2.2, 3.6], nivel: [.9, 2.6, 3.6], raro: 5.3, semTraco: 3, freq: [.9, .36], par: .5, conf: .6, feixe: 150, cola: 5, colaP: .4, qb: 9, qe: 1.3, lim: .6, mem: .8 };
   let W = null, redes = [], exemplos = [], raiz = null, raizS = null, minhas = [], dados = null;
 
   // ---------- silabas ----------
@@ -34,9 +34,21 @@ const Canto = (() => {
     while (i < b) { const w = raras[i], j = limite(i, w[d]), y = filho(x, w[d]); y.id ||= ++conta; y.lz = [i, j, d + 1]; if (w.length === d + 1 && y.fim === null) { y.fim = w.replace(/-/g, ""); y.c = K.raro; if (/[aeiou]$/.test(w)) { const s = filho(y, "s"); s.id ||= ++conta; if (s.fim === null) { s.fim = y.fim + "s"; s.c = K.raro + .3; } } } i = j; } }
   const no = () => new No(), filho = (x, c) => (x.f ||= new Map()).get(c) || (x.f.set(c, no()), x.f.get(c));
   let conta = 0; const desce = (r, s) => { let x = r; for (const c of s) x = filho(x, c); x.id ||= ++conta; return x; };
-  function poePalavra(w, custo) { const l = silabas(w.toLowerCase()).join("-"), x = desce(raiz, l); if (!x.fim || custo < x.c) { x.fim = w; x.c = custo; } }
-  function montar() { if (raiz || !dados) return; raiz = no(); raizS = no(); dados[0].forEach((t, k) => t.split(" ").forEach(w => w && poePalavra(w, K.nivel[k]))); dados[1].forEach((t, k) => t.split(" ").forEach(s => { if (!s) return; const x = desce(raizS, s); x.fim = s; x.c = K.silaba[k]; }));
-    minhas.forEach(w => poePalavra(w, .4)); const marca = x => { x.id ||= ++conta; x.g?.forEach(marca); }; marca(raiz); marca(raizS); if (raras.length) raiz.lz = [0, raras.length, 0]; }
+  function poePalavra(w, custo) { const l = silabas(w.toLowerCase()).join("-"), x = desce(raiz, l); if (!x.fim) { x.fim = w; x.c = custo; } else if (custo < x.c) x.c = custo; return x; }
+  function montar() { if (raiz || !dados) return; raiz = no(); raizS = no(); dados[0].forEach((t, k) => t.split(" ").forEach(w => w && (poePalavra(w, K.nivel[k]).base = true))); comuns.forEach((t, k) => t.split(" ").forEach(w => w && poePalavra(w, Math.min(K.raro - .05, K.freq[0] + K.freq[1] * k / 2)))); dados[1].forEach((t, k) => t.split(" ").forEach(s => { if (!s) return; const x = desce(raizS, s); x.fim = s; x.c = K.silaba[k]; }));
+    minhas.forEach(w => poePalavra(w, .4).base = true); const marca = x => { x.id ||= ++conta; x.g?.forEach(marca); }; marca(raiz); marca(raizS); if (raras.length) raiz.lz = [0, raras.length, 0]; }
+  // ---------- a lingua: palavras comuns e que palavra costuma vir depois de qual ----------
+  let comuns = [], meusPares = new Set(); const pares = new Map();
+  const lingua = (f, p) => { comuns = f; pares.clear(); for (const l of p.split("|")) { const i = l.search(/[0-9]/); pares.set(l.slice(0, i), l.slice(i)); } raiz = null; };
+  const MASC = /^(o|um|do|no|ao|pelo|meu|teu|seu|nosso|este|esse|aquele)$/, FEM = /^(a|uma|da|na|à|pela|minha|tua|sua|nossa|esta|essa|aquela)$/, PLUM = /^(os|uns|dos|nos|aos|pelos|meus|teus|seus|nossos|estes|esses|aqueles)$/, PLUF = /^(as|umas|das|nas|às|pelas|minhas|tuas|suas|nossas|estas|essas|aquelas)$/;
+  /** Quanto a palavra w combina depois de a: positivo se costumam andar juntas. Sem par conhecido, vale a concordancia do artigo. */
+  function combina(a, w) {
+    if (a === null || a === undefined) return 0; if (w && meusPares.has(a + " " + w)) return Math.max(4, base(a, w)); return base(a, w); }
+  function base(a, w) {
+    let m = pares.get(a); if (m === undefined) return 0; if (typeof m === "string") { const o = { novo: -m[0] / 2, p: new Map() }; let k = 0; for (const t of m.slice(1).split(" ")) if (t) { if (t[0] <= "9") k = +t / 2; else o.p.set(t, k); } pares.set(a, m = o); }
+    const g = w && m.p.get(w); if (g !== undefined && g !== null) return g; let s = m.novo; if (!w) return s;
+    if (MASC.test(a)) s += /(o|or|ão|im|em|al|el|um)$/.test(w) ? .8 : /(a|ade|ção|as|os)$/.test(w) ? -.6 : 0; else if (FEM.test(a)) s += /(a|ade|ção|gem|ez)$/.test(w) ? .8 : /([^ã]o|or|as|os)$/.test(w) ? -.6 : 0; else if (PLUM.test(a)) s += /(os|es|ns|is)$/.test(w) ? .8 : /[^s]$/.test(w) ? -1 : 0; else if (PLUF.test(a)) s += /(as|es)$/.test(w) ? .8 : /[^s]$/.test(w) ? -1 : 0;
+    return s; }
   /** Dicionario grande: palavras com hifens entre as silabas, em ordem; cada uma comeca com quantas letras repete da anterior (em base 36). */
   const dicionario = s => { let a = ""; raras = s.split(" ").map(w => a = a.slice(0, parseInt(w[0], 36)) + w.slice(1)); raiz = null; };
   const palavras = (p, s) => { dados = [p, s]; raiz = null; };
@@ -44,7 +56,7 @@ const Canto = (() => {
   // ---------- letras ----------
   const norma = ts => { const b = R.caixa(ts), e = Math.max(b.w, b.h, 1e-6) / 2; return ts.map(t => t.map(p => ({ x: (p.x - b.cx) / e, y: (p.y - b.cy) / e }))); };
   function classificar(ts) { const f = R.medidas(norma(ts)), { p, v } = R.votar(W, f); for (let k = 1; k < redes.length; k++) { const q = R.votar(redes[k], f).p; for (let i = 0; i < p.length; i++) p[i] += q[i]; } if (redes.length > 1) for (let i = 0; i < p.length; i++) p[i] /= redes.length; if (!exemplos.length) return { p, v };
-    const nv = Math.hypot(...v) || 1, voto = new Float32Array(p.length); let forca = 0; for (const e of exemplos) { let d = 0; for (let i = 0; i < v.length; i++) d += v[i] * e.v[i]; d /= nv * e.n; const w = Math.max(0, (d - K.lim) / (1 - K.lim)); if (w > 0) { voto[e.c] += w ** 4; forca = Math.max(forca, w); } }
+    const nv = Math.hypot(...v) || 1, voto = new Float32Array(p.length); let forca = 0; for (const e of exemplos) { let d = 0; for (let i = 0; i < v.length; i++) d += v[i] * e.v[i]; d /= nv * e.n; const w = Math.max(0, (d - K.lim) / (1 - K.lim)); if (w > 0) { voto[e.c] += e.k * w ** 4; forca = Math.max(forca, w); } }
     const t = voto.reduce((a, b) => a + b, 0), k = K.mem * forca; if (t) for (let i = 0; i < p.length; i++) p[i] = p[i] * (1 - k) + k * voto[i] / t; return { p, v }; }
   function chances(p, ag) { const r = {}; for (let i = 0; i < 26; i++) { const c = CH[i], m = p[i] + p[i + 26]; let s = m; for (const a of COM[c] || []) { const q = p[IX.get(a)]; s += (ag ? .02 : .2) * q; } r[c] = Math.log(s + K.eps) + K.beta; for (const a of COM[c] || []) r[a] = Math.log(p[IX.get(a)] + .22 * m + .12 * (s - m) + K.eps * .7) + K.beta; } return r; } // quem esquece o acento ainda acerta a palavra
 
@@ -101,32 +113,33 @@ const Canto = (() => {
   /** Feixe da esquerda para a direita. op: {de, ate, soSilaba, continua, fixo}. Devolve as melhores leituras. */
   function buscar(q, op = {}) {
     montar(); const de = op.de || 0, ate = op.ate ?? q.n, B = Array.from({ length: ate + 1 }, () => new Map()), livre = !!op.soSilaba;
-    const poe = (i, h) => { const k = h.x.id + "|" + h.z + "|" + (h.u ? h.u.n + h.u.t : "") + "|" + h.t, a = B[i].get(k); if (!a || a.s < h.s) B[i].set(k, h); };
+    const poe = (i, h) => { const k = h.x.id + "|" + h.z + "|" + (h.u ? h.u.n + h.u.t : "") + "|" + h.t + "|" + h.ant, a = B[i].get(k); if (!a || a.s < h.s) B[i].set(k, h); };
     const inicio = (i, h) => { if (op.fixo) { poe(i, { ...h, x: op.fixo, z: 0 }); return; } if (!livre) poe(i, { ...h, x: raiz, z: 0 }); poe(i, { ...h, x: raizS, z: 1, s: h.s - (livre ? 0 : K.oov * K.lam) }); };
-    raiz.id ||= ++conta; raizS.id ||= ++conta; if (!op.obriga) inicio(de, { s: 0, t: "", a: de, u: null, l: null, nl: 0 });
-    if (op.continua && !livre) { let x = raiz; for (const c of op.continua) { x = x?.f?.get(c); } const co = { n: 0, t: "+", prev: null }; if (x) poe(de, { s: 1.5, t: "", a: de, u: co, l: null, nl: 0, x, z: 0 }); poe(de, { s: -1.5, t: "", a: de, u: co, l: null, nl: 0, x: raizS, z: 1 }); }
+    raiz.id ||= ++conta; raizS.id ||= ++conta; if (!op.obriga) inicio(de, { s: 0, t: "", a: de, u: null, l: null, nl: 0, ant: op.contexto ?? null });
+    if (op.continua && !livre) { let x = raiz; for (const c of op.continua) { x = x?.f?.get(c); } const co = { n: 0, t: "+", prev: null }; if (x) poe(de, { s: 1.5, t: "", a: de, u: co, l: null, nl: 0, x, z: 0, ant: op.contexto ?? null }); poe(de, { s: -1.5, t: "", a: de, u: co, l: null, nl: 0, x: raizS, z: 1, ant: op.contexto ?? null }); }
     const fins = [];
     for (let i = de; i <= ate; i++) {
       const f = q.F[i], g = q.vao[i], cruza = i > de && i < ate, L = [...B[i].values()];
       // fronteiras: fim de silaba ou de palavra neste ponto
       for (const h of L) { if (!h.t || h.a === i) continue; const u = sep => ({ n: (h.u?.n || 0) + 1, t: h.t, a: h.a, b: i, sep, l: h.l, prev: h.u, s: h.s });
-        const fimP = h.x.fim !== null, traco = h.z ? (fimP ? raizS : null) : h.x.f?.get("-");
+        const fimP = h.x.fim !== null, pal = h.z ? null : h.x.fim?.toLowerCase() ?? null, liga = fimP && !livre && K.par ? K.par * combina(h.ant, pal) : 0, traco = h.z ? (fimP ? raizS : null) : h.x.f?.get("-");
         if (i === ate) { if (livre) { if (fimP) fins.push({ s: h.s - K.lam * h.x.c * .7, u: u("") }); continue; }
-          if (fimP) fins.push({ s: h.s - K.lam * h.x.c - (f.h ? 4 : 0), u: { ...u(f.h ? "-" : " "), fim: h.z ? null : h.x.fim } }); if (traco) fins.push({ s: h.s - (h.z ? K.lam * h.x.c : 1.2) - (f.h ? 0 : 1.4), u: u("-") }); continue; }
+          if (fimP) fins.push({ s: h.s + liga - K.lam * h.x.c - (f.h ? 4 : 0), u: { ...u(f.h ? "-" : " "), fim: h.z ? null : h.x.fim } }); if (traco) fins.push({ s: h.s - (h.z ? K.lam * h.x.c : 1.2) - (f.h ? 0 : 1.4), u: u("-") }); continue; }
         if (livre || !cruza) continue; const forca = f.h || f.u || f.v, cq = forca ? 0 : quebra(g);
-        if (fimP) inicio(i, { s: h.s - K.lam * h.x.c - cq - (f.h ? 4 : 0), t: "", a: i, u: { ...u(f.u ? "‿" : " "), fim: h.z ? null : h.x.fim }, l: null, nl: h.nl });
-        if (traco && !f.u && !f.v) { const c = (h.z ? K.lam * h.x.c : 0), b = { t: "", a: i, l: null, nl: h.nl, x: traco, z: h.z }; poe(i, { ...b, s: h.s - c - cq - (f.h ? 0 : q.hifens > 0 && g > .5 ? K.semTraco : .5), u: u("-") }); if (!f.h && g < .6) poe(i, { ...b, s: h.s - c - junto(g) - (h.z ? K.cola : K.colaP), u: u("") }); } }
+        if (fimP) inicio(i, { ant: pal, s: h.s + liga - K.lam * h.x.c - cq - (f.h ? 4 : 0), t: "", a: i, u: { ...u(f.u ? "‿" : " "), fim: h.z ? null : h.x.fim }, l: null, nl: h.nl });
+        if (traco && !f.u && !f.v) { const c = (h.z ? K.lam * h.x.c : 0), b = { t: "", a: i, l: null, nl: h.nl, x: traco, z: h.z, ant: h.ant }; poe(i, { ...b, s: h.s - c - cq - (f.h ? 0 : q.hifens > 0 && g > .5 ? K.semTraco : .5), u: u("-") }); if (!f.h && g < .6) poe(i, { ...b, s: h.s - c - junto(g) - (h.z ? K.cola : K.colaP), u: u("") }); } }
       if (i === ate) break;
       let C = [...B[i].values()].filter(h => h.a === i || !(f.h || f.u || f.v)); C.sort((a, b) => b.s - a.s); if (C.length > K.feixe) C = C.slice(0, K.feixe);
       for (let j = i + 1; j <= Math.min(ate, i + 7); j++) { if (j > i + 1) { const w = q.F[j - 1]; if (w.h || w.u || w.v || q.vao[j - 1] > 1.1) break; } const e = letra(q, i, j); if (!e) break; let dentro = 0; for (let k = i + 1; k < j; k++) dentro += junto(q.vao[k]) * .5;
-        for (const h of C) { if (!h.x.f) continue; const c0 = h.a === i ? 0 : junto(g); for (const [c, x] of h.x.f) { if (c === "-") continue; const s = h.s + e.l[c] - dentro - c0 - .12 * Math.max(0, j - i - 3); if (s < -200) continue; poe(j, { s, x, z: h.z, t: h.t + c, a: h.a, u: h.u, l: { c, i, j, prev: h.l }, nl: h.nl + 1 }); } } } }
+        for (const h of C) { if (!h.x.f) continue; const c0 = h.a === i ? 0 : junto(g); for (const [c, x] of h.x.f) { if (c === "-") continue; const s = h.s + e.l[c] - dentro - c0 - .12 * Math.max(0, j - i - 3); if (s < -200) continue; poe(j, { s, x, z: h.z, t: h.t + c, a: h.a, u: h.u, l: { c, i, j, prev: h.l }, nl: h.nl + 1, ant: h.ant }); } } } }
     fins.sort((a, b) => b.s - a.s); return fins; }
   const lista = (u, r = []) => { for (; u; u = u.prev) if (u.t !== "+") r.unshift(u); return r; }, continuou = u => { for (; u; u = u.prev) if (u.t === "+") return true; return false; }, letrasDe = u => { const r = []; for (let l = u.l; l; l = l.prev) r.unshift(l); return r; };
 
-  /** Le a tinta de uma linha da letra. op.continua: comeco da palavra que ficou aberta antes ("co-ra-").
+  /** Le a tinta de uma linha da letra. op.continua: comeco da palavra que ficou aberta antes ("co-ra-"). op.contexto: a palavra anterior, ou "^" no comeco da letra.
       Devolve [{t, sep, ts, x0, x1, nota, outras}]; sep: " " fim de palavra, "-" continua na proxima nota, "" continua sem espaco escrito, "‿" elisao com a proxima. */
+  let ultTs = null, ultQ = null; // a mesma tinta lida de novo, com outro contexto, nao refaz as letras
   function ler(ts, op = {}) {
-    if (!W || !dados) return []; const q = preparar(ts); if (!q) return []; const fins = buscar(q, op); if (!fins.length) return [];
+    if (!W || !dados) return []; const q = ts === ultTs ? ultQ : preparar(ts); ultTs = ts; ultQ = q; if (!q) return []; const fins = buscar(q, op); if (!fins.length) return [];
     const L = lista(fins[0].u); let ini = 0; const r = [], segue = continuou(fins[0].u); r.pontos = fins[0].s; r.segue = segue; r.em = q.em; r.antes = q.antes; r.marcas = q.hifens + q.arcos;
     L.forEach((u, k) => { const ls = letrasDe(u), pd = q.P.slice(u.a, u.b), b = { x0: Math.min(...pd.map(p => p.b.x0)), x1: Math.max(...pd.map(p => p.b.x1)), y0: Math.min(...pd.map(p => p.b.y0)), y1: Math.max(...pd.map(p => p.b.y1)) };
       const m = ls.reduce((s, l) => s + letra(q, l.i, l.j).l[l.c] - K.beta, 0) / Math.max(1, ls.length); r.push({ t: u.t, sep: u.sep, ts: junta(pd), ...b, nota: Math.exp(m), v: q.F[u.b].v || "", hifen: !!q.F[u.b].h, _: { q, a: u.a, b: u.b, ls } });
@@ -140,8 +153,10 @@ const Canto = (() => {
   /** Reparte a tinta de uma silaba pelas letras de um texto conhecido (para aprender com a correcao). */
   function alinhar(ts, txt) { if (!W) return []; const q = preparar(ts); if (!q) return []; q.F.forEach(f => { f.h = f.u = false; f.v = ""; }); const t = txt.toLowerCase().replace(/[^a-záàâãéêíóôõúç]/g, ""); if (!t) return []; montar(); const x = no(), y = desce(x, t); y.fim = t; let k = 1e7; const m = n => { n.id ||= ++k; n.f?.forEach(m); }; m(x); const f = buscar(q, { fixo: x })[0]; return f ? letrasDe(f.u).map((l, i) => ({ c: i === 0 && txt[0] !== txt[0].toLowerCase() && !SEM[l.c] ? l.c.toUpperCase() : l.c, ts: junta(q.P.slice(l.i, l.j)) })) : []; }
   /** lista: correcoes da pessoa, {c: "letra:a", ts}; palavras: as que ela ja escreveu a mao. */
-  function ensinar(l, pal = []) { exemplos = []; if (W) for (const { c, ts } of l) { if (!c.startsWith("letra:")) continue; const i = IX.get(c.slice(6)); if (i === undefined) continue; const { v } = R.votar(W, R.medidas(norma(ts))); exemplos.push({ c: i, v, n: Math.hypot(...v) || 1 }); } if (pal.join() !== minhas.join()) { minhas = [...pal]; raiz = null; } }
-  const conhece = w => { montar(); let x = raiz; for (const c of silabas(w.toLowerCase()).join("-")) { x = x.f?.get(c); if (!x) return false; } return x.fim !== null && x.c < K.raro; };
-  return { K, CH, alisa, silabas, conhece, palavras, dicionario, carregar: p => { redes.push(R.montar(p)); W = redes[0]; }, ler, alinhar, ensinar, preparar, refaz: () => { raiz = null; } };
+  function ensinar(l, pal = [], viz = []) { exemplos = []; ultTs = null; if (W) for (const { c, ts, ok } of l) { if (!c.startsWith("letra:")) continue; const i = IX.get(c.slice(6)); if (i === undefined) continue; const { v } = R.votar(W, R.medidas(norma(ts))); exemplos.push({ c: i, v, n: Math.hypot(...v) || 1, k: ok ? K.conf : 1 }); } meusPares = new Set(viz); if (pal.join() !== minhas.join()) { minhas = [...pal]; raiz = null; } }
+  const conhece = w => { montar(); let x = raiz; for (const c of silabas(w.toLowerCase()).join("-")) { x = x.f?.get(c); if (!x) return false; } return x.fim !== null && !!x.base; };
+  /** Esta em alguma lista, inclusive no dicionario grande? */
+  const existe = w => { montar(); let x = raiz; for (const c of silabas(w.toLowerCase()).join("-")) { x = x.f?.get(c); if (!x) return false; } return x.fim !== null; };
+  return { K, CH, existe, alisa, silabas, conhece, palavras, dicionario, lingua, combina, carregar: p => { redes.push(R.montar(p)); W = redes[0]; }, ler, alinhar, ensinar, preparar, refaz: () => { raiz = null; } };
 })();
 if (typeof module !== "undefined") module.exports = Canto; if (typeof window !== "undefined") window.Canto = Canto;

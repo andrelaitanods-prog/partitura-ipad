@@ -7,7 +7,7 @@ if (!Array.isArray(cfg.meus)) cfg.meus = [];
 if (!cfg.densa) { cfg.densa = 1; cfg.escala = Math.min(cfg.escala, 50); } // desde 25/12/2026 cabe na linha o mesmo que no MuseScore; para escrever, aproxime com dois dedos
 let ferr = "lapis";
 const COR = { sel: "#1667d9", tinta: "#1b3f8f", nota: "#000000", papel: "#ffffff", duvida: "#d96a00" }; // as cores escolhidas em cores.js, para o que e desenhado por codigo
-const salvarCfg = () => { try { localStorage.setItem("partitura-cfg", JSON.stringify(cfg)); } catch { cfg.meus = cfg.meus.filter((x, i) => !x.ok || i % 2); try { localStorage.setItem("partitura-cfg", JSON.stringify(cfg)); } catch (e) { console.warn(e); } } };
+const salvarCfg = () => { try { localStorage.setItem("partitura-cfg", JSON.stringify(cfg)); } catch { try { diario = diario.slice(-40); localStorage.setItem("partitura-diario", JSON.stringify(diario)); localStorage.setItem("partitura-cfg", JSON.stringify(cfg)); return; } catch { /* sem espaco nem assim */ } cfg.meus = cfg.meus.filter((x, i) => !x.ok || i % 2); try { localStorage.setItem("partitura-cfg", JSON.stringify(cfg)); } catch (e) { console.warn(e); } } };
 
 let P = null, reg = null, vrv = null, linhas = [], visiveis = [];
 let sel = [], cursor = null, entrada = false, vi = 0, layout = 0;
@@ -742,8 +742,8 @@ function aprender(id, v) {
 /** O que voce escreveu, foi lido e ficou como estava tambem entra na memoria, depois de 40 s. */
 const ESPERA_CONF = 40000;
 function confirmarEscrita(ja) {
-  if (!P) return; const t = Date.now(); let n = 0; for (const [id, e] of escritas) { if (e.visto || e.duvida || e.barra || !e.ts || !e.cl || (!ja && t - e.quando < ESPERA_CONF)) continue; const a = P.achar(id); if (!a) { escritas.delete(id); continue; } e.visto = true; if (CL_VALOR[e.cl] !== (a.e.pausa ? "r:" : "") + P.valorDe(id)?.tipo) continue; n += lembrarExemplo(e.cl, e.ts, true); }
-  if (n) { salvarCfg(); Rede.ensinar(cfg.meus); Letras.ensinar(cfg.meus); }
+  if (!P) return; LetraCaneta.confirma(ja ? 4000 : ESPERA_CONF); const t = Date.now(); let n = 0; for (const [id, e] of escritas) { if (e.visto || e.duvida || e.barra || !e.ts || !e.cl || t - e.quando < (ja ? 4000 : ESPERA_CONF)) continue; const a = P.achar(id); if (!a) { escritas.delete(id); continue; } e.visto = true; if (CL_VALOR[e.cl] !== (a.e.pausa ? "r:" : "") + P.valorDe(id)?.tipo) continue; n += lembrarExemplo(e.cl, e.ts, true); }
+  if (n) { salvarCfg(); Memoria.mudou(); Rede.ensinar(cfg.meus); Letras.ensinar(cfg.meus); LetraCaneta.aprendeTudo(); }
 }
 setInterval(confirmarEscrita, 15000);
 const enxuto = ts => ts.map(t => t.filter((p, i) => i % 2 === 0 || i === t.length - 1).map(p => [+p.x.toFixed(2), +p.y.toFixed(2)]));
@@ -755,7 +755,7 @@ function lembrarExemplo(c, ts, conf) {
 }
 function guardarExemplo(c, ts) {
   lembrarExemplo(c, ts);
-  salvarCfg(); (Rede.ensinar(cfg.meus), Letras.ensinar(cfg.meus), typeof LetraCaneta !== "undefined" && LetraCaneta.aprendeTudo());
+  salvarCfg(); Memoria.mudou(); (Rede.ensinar(cfg.meus), Letras.ensinar(cfg.meus), typeof LetraCaneta !== "undefined" && LetraCaneta.aprendeTudo());
 }
 let diario = []; try { diario = JSON.parse(localStorage.getItem("partitura-diario") || "[]"); } catch { /* vazio */ }
 function salvarDiario() { while (diario.length > 250) diario.shift(); try { localStorage.setItem("partitura-diario", JSON.stringify(diario)); } catch { diario = diario.slice(-60); } }
@@ -1034,12 +1034,13 @@ const ACOES = { inicio: janelaInicio, grupo: () => Grupo.janela(), desfazer: () 
 $("#barra").addEventListener("click", e => { const b = e.target.closest("button"); if (!b) return; b.blur(); fecharOpcoes(); if (b.dataset.f) { ferramenta(b.dataset.f); return; } if (P && !["desfazer", "refazer", "keypad", "mouse"].includes(b.dataset.a)) entender(false); if (b.dataset.voz) { if (P) mudarVoz(+b.dataset.voz); } else if (P || b.dataset.a === "inicio") ACOES[b.dataset.a](); });
 let larguraAntes = 0;
 addEventListener("resize", () => { clearTimeout(ajustarTela.t); ajustarTela.t = setTimeout(() => { ajustarTela(); if (P && area.clientWidth !== larguraAntes) { larguraAntes = area.clientWidth; montar(); } }, 200); });
-document.addEventListener("visibilitychange", () => { if (document.hidden) guardarJa(); });
+document.addEventListener("visibilitychange", () => { if (document.hidden) { guardarJa(); try { confirmarEscrita(true); } catch (e) { console.warn(e); } Memoria.gravar().catch(console.warn); } }); // fechou o app: o que foi escrito agora tambem fica na memoria
 dlg.addEventListener("cancel", e => { if (!P) e.preventDefault(); });
 
 /* O motor pode ficar pronto antes de chegarmos aqui (e ai o aviso dele se perde) ou depois: tenta ate dar. */
 async function comecar() {
   if (vrv) return; try { vrv = new verovio.toolkit(); } catch { vrv = null; setTimeout(comecar, 60); return; }
+  try { const n = await Memoria.recuperar(); if (n) { salvarCfg(); avisar(`Recuperei a memória da sua escrita (${cfg.meus.length} desenhos).`, 4000); } } catch (e) { console.warn(e); }
   (Rede.ensinar(cfg.meus), Letras.ensinar(cfg.meus), typeof LetraCaneta !== "undefined" && LetraCaneta.aprendeTudo()); larguraAntes = area.clientWidth; ajustarTela();
   navigator.storage?.persist?.();
   const u = localStorage.getItem("partitura-ultima"), r = u && await Arquivos.pegar(u).catch(() => null);

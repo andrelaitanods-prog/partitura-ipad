@@ -1,5 +1,5 @@
 /* Instalar na tela de inicio e atualizar sozinho. Usa o que app.js e gestos.js ja definiram. */
-const VERSAO = "ce965b99d6", instalado = matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
+const VERSAO = "427526457f", instalado = matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
 const ehApple = /iPad|iPhone/.test(navigator.userAgent) || (/Mac/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
 let registro = null, novaPronta = false, ultToque = 0, convite = null;
 
@@ -46,7 +46,7 @@ async function trazerCopia(texto) {
   let d; try { d = JSON.parse(texto); } catch { d = null; } if (d?.tipo !== "copia-partitura-ipad" || !Array.isArray(d.partituras)) throw new Error("Este arquivo não é uma cópia do Partitura iPad.");
   const aqui = new Map((await Arquivos.listar()).map(r => [String(r.id), r])); let n = 0;
   for (const r of d.partituras) { if (typeof r?.xml !== "string" || !r.id) continue; const v = aqui.get(String(r.id)); if (v && v.quando >= r.quando) continue; await Arquivos.guardar({ id: String(r.id).replace(/[^\w-]/g, ""), titulo: String(r.titulo || "Sem título"), quando: +r.quando || Date.now(), xml: r.xml, ...(r.arquivo ? { arquivo: String(r.arquivo) } : {}) }); if (reg && String(reg.id) === String(r.id)) reg.apagada = true; n++; }
-  if (Array.isArray(d.cfg?.meus) && d.cfg.meus.length > cfg.meus.length) { cfg.meus = d.cfg.meus; salvarCfg(); Rede.ensinar(cfg.meus); Letras.ensinar(cfg.meus); }
+  if (Array.isArray(d.cfg?.meus) && d.cfg.meus.length > cfg.meus.length) { cfg.meus = d.cfg.meus; for (const k of ["palavras", "vizinhas"]) if (Array.isArray(d.cfg[k])) cfg[k] = [...new Set([...d.cfg[k], ...cfg[k]])].filter(w => typeof w === "string").slice(-1500); Memoria.mudou(); salvarCfg(); Rede.ensinar(cfg.meus); Letras.ensinar(cfg.meus); LetraCaneta.aprendeTudo(); }
   return n;
 }
 const pedirCopia = () => { const i = document.createElement("input"); i.type = "file"; i.onchange = async () => { const f = i.files[0]; if (!f) return; try { const n = await trazerCopia(await f.text()); await janelaInicio(); avisar(n ? n + (n === 1 ? " partitura trazida." : " partituras trazidas.") : "Tudo o que está na cópia já estava aqui.", 4000); } catch (x) { avisar(x.message, 5000); } }; i.click(); };

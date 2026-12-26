@@ -1,4 +1,5 @@
 Verovio 6.5.0 (verovio.js): LGPL-3.0, https://github.com/rism-digital/verovio
 Reconhecimento (pesos.js): treinado com o conjunto HOMUS (Calvo-Zaragoza e Oncina, 2014), revisao de A. Pacha
+Leitura da letra: dicionario VERO, de Raimundo Moura e equipe (LGPLv3 / MPL, em dicionario.js); contagens de palavras a partir de FrequencyWords, de Hermit Dave (CC BY-SA 4.0, https://github.com/hermitdave/FrequencyWords), e das frases do Tatoeba (CC BY 2.0 FR, https://tatoeba.org), em lingua.js, que segue a CC BY-SA 4.0
 Sons da orquestra: VSCO 2 Community Edition (CC0). Outros sons: MS Basic / MuseScore_General, licenca MIT, creditos em sons/LICENCA-MS-Basic.txt
 Icones do keypad: contornos da fonte Bravura, SIL Open Font License 1.1, https://github.com/steinbergmedia/bravura
