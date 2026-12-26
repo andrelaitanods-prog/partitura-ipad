@@ -32,7 +32,7 @@ function letraMusica(verso) { return naNota(id => {
     if (!passos.length) { c.i.value = resto; return; } mudou(() => P.editar(() => passos.forEach(p => P.porLetra(p[0], verso, p[1], p[2])))); if (!id) { campo = null; campoEl.hidden = true; return avisar("A letra chegou à última nota."); } abre(id); if (resto) { campo.i.value = resto; campo.i.setSelectionRange(resto.length, resto.length); } };
   abre(id);
 }); }
-const cifra = naNota(id => { const abre = id => abrirCampo(id, { nome: "Cifra: espaço vai à próxima nota", abaixo: false, valor: [...P.ler(P.achar(id).p, P.achar(id).m).outros].filter(o => o.el.localName === "harmony" && o.t === P.achar(id).t).map(o => texto(filho(o.el, "root"), "root-step") + ({ 1: "#", "-1": "b" }[texto(filho(o.el, "root"), "root-alter")] || "") + (filho(o.el, "kind")?.getAttribute("text") || ""))[0] || "", aceita: (t, id) => mudou(() => P.cifra(id, t)), digita: (v, c) => { if (!v.includes(" ")) return; const t = v.trim(); if (t) mudou(() => P.cifra(c.id, t)); const n = P.seguinte(c.id, true); if (n) { sel = [n]; marcar(); abre(n); } else fecharCampo(false); } }); abre(id); });
+const cifra = naNota(id => { const abre = id => abrirCampo(id, { nome: "Cifra: espaço vai à próxima nota", abaixo: false, valor: P.cifrasDe(P.achar(id).p, P.achar(id).m).find(c => Math.abs(c.t - P.achar(id).t) < 2)?.txt || "", aceita: (t, id) => mudou(() => P.cifra(id, t)), digita: (v, c) => { if (!v.includes(" ")) return; const t = v.trim(); if (t) mudou(() => P.cifra(c.id, t)); const n = P.seguinte(c.id, true); if (n) { sel = [n]; marcar(); abre(n); } else fecharCampo(false); } }); abre(id); });
 
 /* ---- instrumentos, partes, filtros ---- */
 function janelaInstrumentos() {
@@ -134,4 +134,6 @@ function teclaSibelius(e) {
   if (/^\d$/.test(c)) { if (cfg.numeros === "valores") return false; e.preventDefault(); if (c === "0") apertar("0"); else if (c === "1") avisar("Uníssono: a nota já está aí."); else rodar("interval" + c); return true; }
   const n = window.FAIXA.teclas[c], f = comando(n); if (!f) return false; e.preventDefault(); if (!blocos.length || n !== "undo") rodar(n); else f(); return true;
 }
+CMD["x:acomp"] = () => CifraCaneta.janelaAcomp(); CMD["x:cifracaneta"] = () => ferramenta("cifra");
+{ const g = FX.flatMap(a => a.grupos).find(g => g.n === "Cifras"); if (g) { const i = g.cols.flat()[0]?.i || ""; g.cols.push([{ t: "Cifra com\na caneta", i, c: "x:cifracaneta", g: 1, m: [] }], [{ t: "Montar\nacompanhamento", i, c: "x:acomp", g: 1, m: [] }]); } }
 desenharFaixa();

@@ -7,7 +7,7 @@ function sinalEm(p, folga = 12) {
   for (const n of linhas) if (n.feita) {
     const k = n.div.getBoundingClientRect(); if (k.bottom < v.top || k.top > v.bottom) continue;
     const por = (busca, t) => n.div.querySelectorAll(busca).forEach(g => { if (["clef", "keySig", "meterSig"].includes(t) && !g.querySelector("use")) return; const c = g.getBoundingClientRect(); if (c.width || c.height) l.push({ g, t, l: n, x0: (c.left - o.left) / z, x1: (c.right - o.left) / z, y0: (c.top - o.top) / z, y1: (c.bottom - o.top) / z }); });
-    por("g.clef", "clef"); por("g.keySig", "keySig"); por("g.meterSig", "meterSig"); por("g.label,g.labelAbbr", "nome"); por("g.mNum", "numero"); por("g.reh", "ensaio"); por("g.harm", "cifra"); por("g.verse", "letra");
+    por("g.clef", "clef"); por("g.keySig", "keySig"); por("g.meterSig", "meterSig"); por("g.label,g.labelAbbr", "nome"); por("g.mNum", "numero"); por("g.reh", "ensaio"); por("g.verse", "letra");
   }
   let m = null;
   for (const a of l) {
@@ -47,7 +47,7 @@ function tocouSinal(a, cx, cy) {
   if (a.t === "nome") { const p = pautasVis()[i]?.p; if (p === undefined) return false; const sp = scorePart(p); pedir("Nome do instrumento", [["nn", "Nome no começo", texto(sp, "part-name")], ["na", "Abreviatura nas outras linhas", texto(sp, "part-abbreviation")]], (n, b) => renomearParte(p, n, b)); return true; }
   if (a.t === "ensaio") { const r = P.ler(0, m).outros.map(o => o.el.localName === "direction" && o.el.getElementsByTagName("rehearsal")[0]).find(Boolean); destaca(); return abre([["Editar marca…", () => pedir("Marca de ensaio", [["me", "Letra ou número", r?.textContent.trim() || ""]], t => { mudou(() => P.ensaio(m, t)); marcar(); })], ["Apagar", () => { mudou(() => P.ensaio(m, "")); marcar(); }]], "Marca de ensaio"); }
   if (a.t === "letra") { const id = notaDoSinal(a); if (!id || !P.achar(id)) return false; const irmaos = [...a.g.parentNode.children].filter(g => g.classList.contains("verse")), v = P.versoNo(id, irmaos.indexOf(a.g)); selB = null; if (LetraCaneta.fala(id, v)) { const o = folha.getBoundingClientRect(), r = a.g.getBoundingClientRect(); LetraCaneta.opcoes({ id, verso: v, x0: (r.left - o.left) / z, y1: (r.bottom - o.top) / z }); return true; } selecionar(id); letraMusica(v || 1)(); return true; }
-  if (a.t === "cifra") { const q = pautasVis()[i], g = geo(a.l); let k = null; for (const e of P.ler(q.p, m).outros.filter(o => o.el.localName === "harmony")) for (const v of P.ler(q.p, m).vozes.values()) for (const n of v.evs) if (Math.abs(n.t - e.t) < 2) { const id = n.els[0].getAttribute("id"), w = g.notas.get(id); if (!w) continue; const d = Math.abs(a.l.div.offsetLeft + w.x - (a.x0 + a.x1) / 2); if (!k || d < k.d) k = { id, d }; } if (!k) return false; selB = null; selecionar(k.id); cifra(); return true; }
+  if (a.t === "cifra") { const c = CifraCaneta.achar(a); if (!c) return false; sel = []; selB = null; marcar(); return CifraCaneta.opcoes(c); }
   return false;
 }
 const scorePart = p => { const id = P.partes[p].getAttribute("id"); return [...P.doc.getElementsByTagName("score-part")].find(x => x.getAttribute("id") === id); };

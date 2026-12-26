@@ -16,7 +16,7 @@
 <body>
 <header id="barra">
   <input id="titulo" type="text" aria-label="Título" autocomplete="off" spellcheck="false" enterkeyhint="done">
-  <span class="gr" id="ferramentas"><button data-f="lapis" title="Escrever">Lápis</button><button data-f="borracha" title="Apagar tinta, notas e sinais">Borracha</button><button data-f="laco" title="Circular notas para escolher">Laço</button><button data-f="livre" title="Desenhar e escrever livremente por cima da partitura (P)">Desenhar</button><button data-f="letra" title="Escrever a letra da música com a caneta, embaixo das notas">Letra</button></span>
+  <span class="gr" id="ferramentas"><button data-f="lapis" title="Escrever">Lápis</button><button data-f="borracha" title="Apagar tinta, notas e sinais">Borracha</button><button data-f="laco" title="Circular notas para escolher">Laço</button><button data-f="livre" title="Desenhar e escrever livremente por cima da partitura (P)">Desenhar</button><button data-f="letra" title="Escrever a letra da música com a caneta, embaixo das notas">Letra</button><button data-f="cifra" title="Escrever cifras (Am7, G/B) com a caneta, em cima da pauta">Cifra</button></span>
   <span class="gr"><button data-a="desfazer" aria-label="Desfazer" title="Desfazer (Ctrl+Z)"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 5 4 9l4 4"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></svg></button><button data-a="refazer" aria-label="Refazer" title="Refazer (Ctrl+Y)"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="transform:scaleX(-1)"><path d="M8 5 4 9l4 4"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></svg></button></span>
   <span class="gr"><button data-a="tocar" id="btTocar" title="Tocar (Espaço)">▶ Tocar</button></span>
   <span class="gr" id="vozes"><button data-voz="0" title="Voz 1 (Alt+1)">1</button><button data-voz="1" title="Voz 2 (Alt+2)">2</button><button data-voz="2" title="Voz 3 (Alt+3)">3</button><button data-voz="3" title="Voz 4 (Alt+4)">4</button></span>
@@ -54,6 +54,8 @@
 <script src="palavras.js"></script>
 <script src="dicionario.js"></script>
 <script src="lingua.js"></script>
+<script src="cifra.js"></script>
+<script src="pesos_cifra.js"></script>
 <script src="leitor.js"></script>
 <script src="extras.js"></script>
 <script src="faixa_dados.js"></script>
@@ -63,6 +65,7 @@
 <script src="app.js"></script>
 <script src="desenho.js"></script>
 <script src="letra.js"></script>
+<script src="cifra_caneta.js"></script>
 <script src="gestos.js"></script>
 <script src="gould.js"></script>
 <script src="plugins.js"></script>

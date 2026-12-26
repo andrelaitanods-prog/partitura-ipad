@@ -31,16 +31,13 @@
     outro(id, el, testa) { // troca um elemento solto (cifra) no lugar da nota
       this.editar(() => { const a = this.achar(id); if (!a) return; this.tocar(a.p, a.m); const o = a.dados.outros; for (const x of o.filter(x => x.t === a.t && testa(x.el))) o.splice(o.indexOf(x), 1); if (el) o.push({ el, t: a.t }); this.gravar(a.p, a.m, a.dados); });
     },
-    cifra(id, txt) {
-      let h = null; txt = txt.trim();
-      if (txt) {
-        const r = /^([A-G])([#♯b♭]?)(.*?)(?:\/([A-G])([#♯b♭]?))?$/.exec(txt); if (!r) throw new Error("Não entendi a cifra “" + txt + "”. Exemplos: Am, G7, C7M, F#m7(b5), D/F#.");
-        const alt = x => ({ "#": 1, "♯": 1, b: -1, "♭": -1 })[x], a = this.achar(id), tipo = TIPOS_CIFRA.find(t => t[0] === r[3])?.[1] || "other"; h = this.el("harmony"); h.setAttribute("placement", "above");
-        const raiz = this.el("root"); raiz.append(this.el("root-step", r[1])); if (r[2]) raiz.append(this.el("root-alter", alt(r[2]))); const k = this.el("kind", tipo); if (r[3]) k.setAttribute("text", r[3]); h.append(raiz, k);
-        if (r[4]) { const b = this.el("bass"); b.append(this.el("bass-step", r[4])); if (r[5]) b.append(this.el("bass-alter", alt(r[5]))); h.append(b); } h.append(this.el("staff", a.s));
-      }
-      this.outro(id, h, e => e.localName === "harmony");
+    criarCifra(txt, s) {
+      const r = /^([A-G])([#♯b♭]?)(.*?)(?:\/([A-G])([#♯b♭]?))?$/.exec(txt.trim()); if (!r) throw new Error("Não entendi a cifra “" + txt + "”. Exemplos: Am, G7, C7M, F#m7(b5), D/F#.");
+      const alt = x => ({ "#": 1, "♯": 1, b: -1, "♭": -1 })[x], tipo = TIPOS_CIFRA.find(t => t[0] === r[3])?.[1] || "other", h = this.el("harmony"); h.setAttribute("placement", "above");
+      const raiz = this.el("root"); raiz.append(this.el("root-step", r[1])); if (r[2]) raiz.append(this.el("root-alter", alt(r[2]))); const k = this.el("kind", tipo); if (r[3]) k.setAttribute("text", r[3]); h.append(raiz, k);
+      if (r[4]) { const b = this.el("bass"); b.append(this.el("bass-step", r[4])); if (r[5]) b.append(this.el("bass-alter", alt(r[5]))); h.append(b); } h.append(this.el("staff", s)); return h;
     },
+    cifra(id, txt) { const h = txt.trim() ? this.criarCifra(txt, this.achar(id).s) : null; this.outro(id, h, e => e.localName === "harmony"); },
     ensaio(m, txt) {
       this.editar(() => { this.tocar(0, m); const d = this.ler(0, m), o = d.outros; for (const x of o.filter(x => x.el.localName === "direction" && x.el.getElementsByTagName("rehearsal").length)) o.splice(o.indexOf(x), 1);
         if (txt) { const e = this.el("direction"), dt = this.el("direction-type"), r = this.el("rehearsal", txt); r.setAttribute("enclosure", "square"); e.setAttribute("placement", "above"); dt.append(r); e.append(dt, this.el("staff", 1)); o.unshift({ el: e, t: 0 }); } this.gravar(0, m, d); });
