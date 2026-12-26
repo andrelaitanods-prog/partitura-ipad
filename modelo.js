@@ -505,7 +505,7 @@ class Partitura {
         this.acabar(p, m, dados, v);
         if (t >= dados.len - 0.5) {
           m++; t = 0;
-          if (m >= this.total) this.acrescentar(1);
+          if (m >= this.total) { if (resta <= 0.5 && this.semCrescer) break; this.acrescentar(1); }
           if (resta > 0.5) { this.tocar(p, m); dados = this.ler(p, m); v = this.voz(p, dados, s, vi); }
         }
       }

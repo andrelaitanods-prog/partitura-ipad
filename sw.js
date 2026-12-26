@@ -1,5 +1,5 @@
-// Guarda o app inteiro para abrir sem internet. f6b03cd7fb muda a cada build.
-const V = "f6b03cd7fb", C = "partitura-" + V, A = ["./", "LICENCAS.txt", "app.js", "arquivos.js", "atualizar.js", "cores.js", "desenho.js", "estilo.css", "extras.js", "faixa.js", "faixa_dados.js", "gestos.js", "gould.js", "grupo.js", "icone-180.png", "icone-512.png", "icones.js", "index.html", "leitor.js", "letras.js", "manifest.webmanifest", "modelo.js", "pesos.js", "pesos_letras.js", "pesos_texto.js", "plugins.js", "rede.js", "sons.js", "texto.js", "toque.js", "verovio.js"];
+// Guarda o app inteiro para abrir sem internet. 307b1797ce muda a cada build.
+const V = "307b1797ce", C = "partitura-" + V, A = ["./", "LICENCAS.txt", "app.js", "arquivos.js", "atualizar.js", "cores.js", "desenho.js", "estilo.css", "extras.js", "faixa.js", "faixa_dados.js", "gestos.js", "gould.js", "grupo.js", "icone-180.png", "icone-512.png", "icones.js", "index.html", "leitor.js", "letras.js", "manifest.webmanifest", "meus_plugins.js", "modelo.js", "musescore.js", "pesos.js", "pesos_letras.js", "pesos_texto.js", "plugins.js", "qml.js", "rede.js", "sons.js", "texto.js", "toque.js", "verovio.js"];
 // ?v= evita que a rede devolva um arquivo velho guardado no caminho e misture duas versoes.
 const baixar = c => Promise.all(A.map(async u => { const r = await fetch(u + "?v=" + V, { cache: "reload" }); if (!r.ok) throw new Error(u + " " + r.status); await c.put(u, r); }));
 self.addEventListener("install", e => e.waitUntil(caches.open(C).then(baixar).then(() => self.skipWaiting())));

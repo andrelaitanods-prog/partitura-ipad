@@ -91,3 +91,19 @@ label.marca { display: flex; gap: 10px; align-items: center; padding: 8px 2px; }
 #faixa button svg, #keypad button:not(.on) svg, #opcoes svg { filter: var(--icone); }
 .cores { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 2px 18px; } .cores label { display: flex; align-items: center; gap: 12px; min-height: 46px; margin: 0; } .cores input[type=color] { width: 54px; height: 36px; padding: 2px; border: 1px solid var(--linha); border-radius: 8px; background: none; flex: none; }
 .temas button { display: inline-flex; align-items: center; gap: 8px; } .temas i { width: 22px; height: 22px; border-radius: 50%; border: 3px solid; flex: none; }
+
+/* ---- meus plugins (motor de QML) ---- */
+.plugin{position:fixed;inset:0;z-index:60;background:var(--fundo,#f4f5f8);display:flex;flex-direction:column;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+.plugin[hidden]{display:none}.plugin.meia{top:auto;height:56%;border-top:2px solid var(--marca,#2b579a);box-shadow:0 -6px 24px #0003}
+@media (orientation:landscape){.plugin.meia{top:0;left:auto;width:54%;height:auto;border-top:0;border-left:2px solid var(--marca,#2b579a)}}
+.plugin>header{display:flex;gap:8px;align-items:center;padding:6px 10px;background:var(--marca,#2b579a);color:#fff}.plugin>header b{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.plugin>header button{min-height:38px;min-width:38px;padding:0 12px;border:0;border-radius:8px;background:#ffffff26;color:#fff;font:600 15px system-ui}.plugin>header button.forte,.plugin>header button.forte:hover{background:#fff!important;color:#1d3f73!important}
+.palcoP{flex:1;position:relative;overflow:hidden}.casaP{position:absolute;left:0;top:0;transform-origin:0 0;overflow:hidden;color:#222}
+#voltaPlugins{position:fixed;left:12px;bottom:calc(14px + env(safe-area-inset-bottom));z-index:40;display:flex;flex-direction:column;gap:8px;align-items:flex-start}.voltaPlugin{min-height:42px;padding:0 16px;border:0;border-radius:21px;background:var(--marca,#2b579a);color:#fff;font:600 15px system-ui;box-shadow:0 3px 12px #0004}.voltaPlugin[hidden]{display:none}
+.q{position:absolute;box-sizing:border-box;-webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-select:none}.qFlickable,.qListView,.qScrollView{overflow:hidden auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain}.qText,.qLabel{pointer-events:none}.qLink,.qSel{pointer-events:auto}.qSel{-webkit-user-select:text;user-select:text}
+.qMouseArea,.qButton,.qTabButton,.qCheckBox{cursor:pointer;touch-action:manipulation}.qMede{position:fixed;left:-9999px;top:0;visibility:hidden;margin:0}.qHtml p,.qMede p{margin:.75em 0}.qHtml p:first-child,.qMede p:first-child{margin-top:0}.qHtml p:last-child,.qMede p:last-child{margin-bottom:0}
+.qBt{display:flex;align-items:center;justify-content:center;border-radius:8px;background:#e3e7ef;color:#1c2536}.qBt:active{background:#cfd6e4}.qOff{opacity:.45}.qTabButton.qBt{border-radius:0;background:#eceff5;border-bottom:3px solid transparent}.qAba.qBt{background:#fff;border-bottom-color:#2b579a}
+.qCx{display:flex;align-items:center;gap:8px}.qCx input{width:20px;height:20px;pointer-events:none}.qComboBox select{width:100%;height:100%;font:15px system-ui;border-radius:8px;border:1px solid #b9c0cd;background:#fff;color:#1c2536;padding:0 8px}
+.qVeu{position:absolute;inset:0;background:#0006;z-index:1000}.qPopP{background:#fff;border-radius:12px}
+body.meiaPlugin{box-sizing:border-box;padding-bottom:56vh}body.meiaPlugin #keypad{display:none}body.meiaPlugin #comandos,body.meiaPlugin #pinceis,body.meiaPlugin #aviso{bottom:calc(56vh + 12px)}
+@media (orientation:landscape){body.meiaPlugin{padding-bottom:0;padding-right:54vw}body.meiaPlugin #comandos,body.meiaPlugin #pinceis,body.meiaPlugin #aviso{bottom:16px;left:23vw;max-width:44vw}}
