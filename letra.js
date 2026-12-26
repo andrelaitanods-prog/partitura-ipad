@@ -44,8 +44,9 @@ const LetraCaneta = (() => {
   /** letra, dinamica, texto (cresc., dolce) ou nota. */
   function julga(tinta, L) {
     const b = Rede.caixa(tinta), d = dona(b); if (!d) return "nota"; const x = b.cx - d.l.div.offsetLeft, q = geo(d.l).pautas.find(k => k.p === d.q.p && k.s === d.q.s && x >= k.x0 && x < k.x1) || d.q, r = refDe(d.l, q), c = tinta.map(t => Leitor.endireitar(t.map(p => ({ x: (p.x - r.x0) / r.S, y: (p.y - r.topo) / r.S }))));
-    const s = Letras.separar(c); if (tinta.length < 7 && s.achadas.length && !s.resto.length && !s.duvidas.length && s.achadas.every(o => o.nota > .7)) { L = L || Canto.ler(tinta); if (!(L.length === 1 && L[0].nota > .6 && s.achadas[0].nota < .9 && Canto.conhece(L[0].t))) return "dinamica"; }
-    L = L || Canto.ler(tinta); if (!L.length) return "nota"; const media = L.reduce((a, u) => a + u.nota, 0) / L.length;
+    const fila = linhasDoVerso(d.l, d.q).some(k => b.cy > k.y0 - .5 * r.S && b.cy < k.y1 + 1.2 * r.S); // na mesma altura da letra ja escrita: e a continuacao dela
+    const s = Letras.separar(c); if (tinta.length < 7 && s.achadas.length && !s.resto.length && !s.duvidas.length && s.achadas.every(o => o.nota > (fila ? .9 : .7))) { L = L || Canto.ler(tinta); if (!(L.length === 1 && L[0].nota > .6 && s.achadas[0].nota < .9 && Canto.conhece(L[0].t))) return "dinamica"; }
+    L = L || Canto.ler(tinta); if (!L.length) return "nota"; if (fila) return "letra"; const media = L.reduce((a, u) => a + u.nota, 0) / L.length;
     if (!L.marcas && L.length < 4) { const o = Texto.linhas(c).find(o => o.ts.length === c.length && !o.bpm); if (o?.texto && o.nota > .42 && !o.texto.split(/[ .]+/).filter(Boolean).every(w => Canto.conhece(w)) && (o.nota > media || !Canto.conhece(L.map(u => u.t).join("")))) return "texto"; }
     if (L.length < 3 && media < .16) return "nota";
     if (L.length === 1 && c.length < 3 && !linhasDoVerso(d.l, d.q).length) { const k = Rede.classificar(c), i = k.p.indexOf(Math.max(...k.p)), n = Rede.CLASSES[i], vogal = /^[aeoéóêôáàiuy]$/i.test(L[0].t);
@@ -91,11 +92,12 @@ const LetraCaneta = (() => {
       mudou(() => P.porLetra(ant, vv, t, k0.antes ? (dep ? "middle" : "end") : dep ? "begin" : "single")); lidas.set(ch(ant, vv), { t, un }); liga = dep; if (!itens.length) { aberta = null; pintar(); barra(); return; } } // o arco veio antes: junta com a silaba que ja estava escrita
     const depoisDe = L.antes && ant ? notas.filter(n => n.x > (notas.find(m => m.id === ant)?.x ?? -1e9) + 1) : notas; if (depoisDe.length) notas.splice(0, notas.length, ...depoisDe);
     const extra = [...notas]; for (let n = P.seguinteLetra(extra.at(-1).id), i = 1; n && i <= itens.length; n = P.seguinteLetra(n), i++) extra.push({ id: n, x: notas.at(-1).x + i * 5 * a.q.S, S: a.q.S });
-    const onde = itens.length > extra.length ? [] : casar(itens, extra, L.em || 2 * a.q.S), novos = []; if (!onde.length) { avisar("Há mais sílabas do que notas. Escreva mais notas ou una sílabas com o U."); ts = tinta; botaoPronto(); barra(); return; }
+    const sobra = itens.splice(extra.length); if (sobra.length) { ts = tinta.filter(t => Rede.caixa([t]).cx > sobra[0].x0 - .05 * a.q.S); prende(a, Rede.caixa(ts.length ? ts : tinta)); avisar(`${sobra.length > 1 ? "Sobraram sílabas" : "Sobrou uma sílaba"} sem nota: ficou em azul. Escreva mais notas e toque em Pronto, ou una sílabas com o U.`); } // o que cabe entra; so a sobra espera
+    const onde = casar(itens, extra, L.em || 2 * a.q.S), novos = []; if (!onde.length) { pintar(); barra(); return; }
     const ult = L.at(-1), solto = ult.sep === "-" && !ult.hifen;
     itens.forEach((k, i) => { const fim = i === itens.length - 1, segueDepois = (k.sep === "-" || k.sep === "") && !(fim && solto); novos.push([onde[i].id, k.un.map(u => u.t).join("‿"), liga ? (segueDepois ? "middle" : "end") : segueDepois ? "begin" : "single", k.un]); liga = segueDepois; });
     mudou(() => P.editar(() => { if (segue && ant && !P.tipoLetra(ant, vv)?.depois) P.tipoLetra(ant, vv, { depois: true }); for (const [id, t, tipo] of novos) P.porLetra(id, vv, t, tipo); }));
-    for (const [id, t, , un] of novos) lidas.set(ch(id, vv), { t, un }); const f = novos.at(-1); aberta = solto || (!liga && f[1].length < 4) ? { id: f[0], v: vv, t: comeco(f[0], vv), incerta: true } : null;
+    for (const [id, t, , un] of novos) lidas.set(ch(id, vv), { t, un }); const f = novos.at(-1); aberta = solto || (!liga && f[1].length < 4 && !Canto.conhece(comeco(f[0], vv).replace(/-/g, ""))) ? { id: f[0], v: vv, t: comeco(f[0], vv), incerta: true } : null;
     pintar(); barra(); }
   const comeco = (id, v) => { let t = limpa(P.letra(id, v)).split("‿").at(-1), n = id; for (let i = 0; i < 9 && P.tipoLetra(n, v)?.antes && !P.letra(n, v).includes("‿"); i++) { n = P.anteriorDaVoz(n); if (!n || !P.letra(n, v)) break; t = P.letra(n, v).split("‿").at(-1) + "-" + t; } return t; };
 

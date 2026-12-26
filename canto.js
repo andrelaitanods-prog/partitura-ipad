@@ -44,13 +44,19 @@ const Canto = (() => {
 
   // ---------- a tinta ----------
   const med = l => { const s = [...l].sort((a, b) => a - b); return s.length ? s[s.length >> 1] : 0; };
+  /** A Pencil manda pontos muito juntos, arredondados e tremidos: refaz o traco com passo igual e sem tremor. */
+  function alisa(t, em) {
+    if (t.length < 3) return t; const passo = .03 * em, r = [t[0]]; let falta = passo; for (let i = 1; i < t.length; i++) { let a = t[i - 1]; const b = t[i]; let d = Math.hypot(b.x - a.x, b.y - a.y); while (d >= falta) { const k = falta / d; a = { ...b, x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k }; r.push(a); d -= falta; falta = passo; } falta -= d; }
+    r.push(t.at(-1)); let l = r; for (let v = 0; v < 2; v++) l = l.map((p, i) => { const m = Math.min(2, i, l.length - 1 - i); let x = 0, y = 0; for (let k = i - m; k <= i + m; k++) { x += l[k].x; y += l[k].y; } return { ...p, x: x / (2 * m + 1), y: y / (2 * m + 1) }; });
+    return l.filter((_, i) => i % 2 === 0 || i === l.length - 1); }
   /** Tira hifens, arcos de elisao e virgulas; corta o resto em pedacos da esquerda para a direita. */
   function preparar(ts) {
-    let l = ts.filter(t => t.length).map(t => ({ t, b: R.caixa([t]) })); if (!l.length) return null; const hm = Math.max(...l.map(x => x.b.h), 1e-6), altos = l.filter(x => x.b.h > .33 * hm && x.b.h > .3 * x.b.w), em = Math.max(med(altos.map(x => x.b.h)) || hm, hm * .4), base = med(altos.map(x => x.b.y1)), topo = med(altos.map(x => x.b.y0));
+    let l = ts.filter(t => t.length).map(t => ({ t, b: R.caixa([t]) })); if (!l.length) return null; const hm = Math.max(...l.map(x => x.b.h), 1e-6), altos = l.filter(x => x.b.h > .33 * hm && x.b.h > .3 * x.b.w), alt = l.filter(x => x.b.h > .2 * hm && x.b.h > .3 * x.b.w).map(x => x.b.h).sort((a, b) => a - b), em = Math.max(Math.min(med(altos.map(x => x.b.h)) || hm, alt[(alt.length - 1) >> 1] * 1.15 || hm), hm * .4); l = l.map(x => { const t = alisa(x.t, em); return { t, b: R.caixa([t]) }; }); const base = med(altos.map(x => x.b.y1)), topo = med(altos.map(x => x.b.y0));
     const arcos = [], hifens = [], virg = [], letras = [], cobre = (b, y0 = -1e9, y1 = 1e9) => { let c = 0; for (const o of l) if (o.b !== b && o.b.h > .3 * em && o.b.y0 < y1 && o.b.y1 > y0) c = Math.max(c, (Math.min(b.x1, o.b.x1) - Math.max(b.x0, o.b.x0)) / Math.max(b.w, .05 * em)); return c; };
+    const cruzado = b => l.some(o => o.b !== b && o.b.h > .45 * em && o.b.y0 < b.cy - .2 * em && o.b.y1 > b.cy + .2 * em && o.t.some(p => Math.abs(p.y - b.cy) < .1 * em && p.x > b.x0 + .02 * em && p.x < b.x1 - .02 * em)); // o corte do t nao e hifen
     for (const x of l) { const { t, b } = x, m = t.filter(p => p.x > b.x0 + b.w * .3 && p.x < b.x1 - b.w * .3), lado = t[0].x < t.at(-1).x ? [t[0], t.at(-1)] : [t.at(-1), t[0]], fundo = m.length ? Math.max(...m.map(p => p.y)) : b.cy, funda = fundo - (lado[0].y + lado[1].y) / 2, vaiEVem = t.length > 2 && Math.abs(lado[1].x - lado[0].x) > .72 * b.w;
       if (l.length > 1 && vaiEVem && b.w > .45 * em && b.h < .62 * b.w && b.cy > base - .32 * em && b.y0 > base - .6 * em && (b.y0 > base - .3 * em || fundo > base + .16 * em) && !(b.w < 1.4 * em && funda < .16 * b.w && l.some(o => o !== x && o.b.y1 > Math.max(base + .35 * em, b.cy + .15 * em) && o.b.y0 < b.y0 && o.b.x1 > b.x0 + .05 * em && o.b.x0 < b.x1 - .05 * em)) && (funda > .1 * b.w || (b.y0 > base + .02 * em && b.w > .8 * em && funda > -.08 * b.w))) { arcos.push(x); continue; }
-      if (l.length > 1 && b.h < .34 * em && b.w > .2 * em && b.w < 1.7 * em && b.h < .75 * b.w && b.cy > topo - .05 * em && b.cy < base + .12 * em && cobre(b, b.cy - .5 * em, b.cy + .5 * em) < .3) { hifens.push(x); continue; }
+      if (l.length > 1 && b.h < .34 * em && b.w > .2 * em && b.w < 1.7 * em && b.h < .75 * b.w && b.cy > topo - .05 * em && b.cy < base + .12 * em && cobre(b, b.cy - .5 * em, b.cy + .5 * em) < .3 && !cruzado(b)) { hifens.push(x); continue; }
       if (l.length > 1 && b.h < .42 * em && b.w < .32 * em && b.cy > base - .16 * em && cobre(b) < .4 && l.some(o => o !== x && o.b.cx < b.cx)) { virg.push({ ...x, c: b.h > .14 * em || b.w > .14 * em ? "," : "." }); continue; }
       letras.push(x); }
     const P = [], sobre = []; for (const x of letras) { const { t, b } = x; if ((b.h < .3 * em && b.w < 1.6 * em) || (b.h < .3 * b.w && b.h < .4 * em)) { sobre.push(x); continue; }
@@ -113,6 +119,6 @@ const Canto = (() => {
   /** lista: correcoes da pessoa, {c: "letra:a", ts}; palavras: as que ela ja escreveu a mao. */
   function ensinar(l, pal = []) { exemplos = []; if (W) for (const { c, ts } of l) { if (!c.startsWith("letra:")) continue; const i = IX.get(c.slice(6)); if (i === undefined) continue; const { v } = R.votar(W, R.medidas(norma(ts))); exemplos.push({ c: i, v, n: Math.hypot(...v) || 1 }); } if (pal.join() !== minhas.join()) { minhas = [...pal]; raiz = null; } }
   const conhece = w => { montar(); let x = raiz; for (const c of silabas(w.toLowerCase()).join("-")) { x = x.f?.get(c); if (!x) return false; } return x.fim !== null; };
-  return { K, CH, silabas, conhece, palavras, carregar: p => { redes.push(R.montar(p)); W = redes[0]; }, ler, alinhar, ensinar, preparar, refaz: () => { raiz = null; } };
+  return { K, CH, alisa, silabas, conhece, palavras, carregar: p => { redes.push(R.montar(p)); W = redes[0]; }, ler, alinhar, ensinar, preparar, refaz: () => { raiz = null; } };
 })();
 if (typeof module !== "undefined") module.exports = Canto; if (typeof window !== "undefined") window.Canto = Canto;
