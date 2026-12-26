@@ -40,7 +40,7 @@ const Canto = (() => {
   function classificar(ts) { const f = R.medidas(norma(ts)), { p, v } = R.votar(W, f); for (let k = 1; k < redes.length; k++) { const q = R.votar(redes[k], f).p; for (let i = 0; i < p.length; i++) p[i] += q[i]; } if (redes.length > 1) for (let i = 0; i < p.length; i++) p[i] /= redes.length; if (!exemplos.length) return { p, v };
     const nv = Math.hypot(...v) || 1, voto = new Float32Array(p.length); let forca = 0; for (const e of exemplos) { let d = 0; for (let i = 0; i < v.length; i++) d += v[i] * e.v[i]; d /= nv * e.n; const w = Math.max(0, (d - K.lim) / (1 - K.lim)); if (w > 0) { voto[e.c] += w ** 4; forca = Math.max(forca, w); } }
     const t = voto.reduce((a, b) => a + b, 0), k = K.mem * forca; if (t) for (let i = 0; i < p.length; i++) p[i] = p[i] * (1 - k) + k * voto[i] / t; return { p, v }; }
-  function chances(p) { const r = {}; for (let i = 0; i < 26; i++) { const c = CH[i], m = p[i] + p[i + 26]; let s = m; for (const a of COM[c] || []) { const q = p[IX.get(a)]; s += .2 * q; } r[c] = Math.log(s + K.eps) + K.beta; for (const a of COM[c] || []) r[a] = Math.log(p[IX.get(a)] + .22 * m + .12 * (s - m) + K.eps * .7) + K.beta; } return r; } // quem esquece o acento ainda acerta a palavra
+  function chances(p, ag) { const r = {}; for (let i = 0; i < 26; i++) { const c = CH[i], m = p[i] + p[i + 26]; let s = m; for (const a of COM[c] || []) { const q = p[IX.get(a)]; s += (ag ? .02 : .2) * q; } r[c] = Math.log(s + K.eps) + K.beta; for (const a of COM[c] || []) r[a] = Math.log(p[IX.get(a)] + .22 * m + .12 * (s - m) + K.eps * .7) + K.beta; } return r; } // quem esquece o acento ainda acerta a palavra
 
   // ---------- a tinta ----------
   const med = l => { const s = [...l].sort((a, b) => a - b); return s.length ? s[s.length >> 1] : 0; };
@@ -55,9 +55,14 @@ const Canto = (() => {
     t = desembaraca(t, em); if (t.length < 3) return t; const passo = .03 * em, r = [t[0]]; let falta = passo; for (let i = 1; i < t.length; i++) { let a = t[i - 1]; const b = t[i]; let d = Math.hypot(b.x - a.x, b.y - a.y); while (d >= falta) { const k = falta / d; a = { ...b, x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k }; r.push(a); d -= falta; falta = passo; } falta -= d; }
     r.push(t.at(-1)); let l = r; for (let v = 0; v < 2; v++) l = l.map((p, i) => { const m = Math.min(2, i, l.length - 1 - i); let x = 0, y = 0; for (let k = i - m; k <= i + m; k++) { x += l[k].x; y += l[k].y; } return { ...p, x: x / (2 * m + 1), y: y / (2 * m + 1) }; });
     return l.filter((_, i) => i % 2 === 0 || i === l.length - 1); }
+  /** Acento agudo: um risco reto, subindo para a direita (ou quase em pe), inteiro por cima de uma letra. */
+  function ehAgudo(x, l) {
+    const { t, b } = x, D = Math.hypot(b.w, b.h); if (t.length < 2 || b.h < .42 * b.w) return false; let c = 0; for (let i = 1; i < t.length; i++) c += Math.hypot(t[i].x - t[i - 1].x, t[i].y - t[i - 1].y); const p = t[0], u = t.at(-1), reta = Math.hypot(u.x - p.x, u.y - p.y); if (reta < .8 * D || c > 1.6 * D) return false;
+    if ((u.x - p.x) * (u.y - p.y) > 0 && b.w > .3 * b.h) return false; const pe = p.y > u.y ? p.x : u.x;
+    return l.some(o => o !== x && o.b.h > .8 * b.h && o.b.y0 > b.y1 - .3 * b.h && o.b.y0 < b.y1 + 1.3 * o.b.h && o.b.y1 > b.y1 + .7 * b.h && Math.min(Math.abs(b.cx - o.b.cx), Math.abs(pe - o.b.cx)) < .5 * o.b.w + .3 * o.b.h); }
   /** Tira hifens, arcos de elisao e virgulas; corta o resto em pedacos da esquerda para a direita. */
   function preparar(ts) {
-    let l = ts.filter(t => t.length).map(t => ({ t, b: R.caixa([t]) })); if (!l.length) return null; const hm = Math.max(...l.map(x => x.b.h), 1e-6), altos = l.filter(x => x.b.h > .33 * hm && x.b.h > .3 * x.b.w), alt = l.filter(x => x.b.h > .2 * hm && x.b.h > .3 * x.b.w).map(x => x.b.h).sort((a, b) => a - b), em = Math.max(Math.min(med(altos.map(x => x.b.h)) || hm, alt[(alt.length - 1) >> 1] * 1.15 || hm), hm * .4); l = l.map(x => { const t = alisa(x.t, em); return { t, b: R.caixa([t]) }; }); const base = med(altos.map(x => x.b.y1)), topo = med(altos.map(x => x.b.y0));
+    let l = ts.filter(t => t.length).map(t => ({ t, b: R.caixa([t]) })); if (!l.length) return null; for (const x of l) x.ag = ehAgudo(x, l); const hm = Math.max(...l.map(x => x.b.h), 1e-6), altos = l.filter(x => !x.ag && x.b.h > .33 * hm && x.b.h > .3 * x.b.w), alt = l.filter(x => !x.ag && x.b.h > .2 * hm && x.b.h > .3 * x.b.w).map(x => x.b.h).sort((a, b) => a - b), em = Math.max(Math.min(med(altos.map(x => x.b.h)) || hm, alt[(alt.length - 1) >> 1] * 1.15 || hm), hm * .4); l = l.map(x => { const t = alisa(x.t, em); return { t, b: R.caixa([t]), ag: x.ag && x.b.h > .16 * em && x.b.h < 1.25 * em }; }); const base = med(altos.map(x => x.b.y1)), topo = med(altos.map(x => x.b.y0));
     const arcos = [], hifens = [], virg = [], letras = [], cobre = (b, y0 = -1e9, y1 = 1e9) => { let c = 0; for (const o of l) if (o.b !== b && o.b.h > .3 * em && o.b.y0 < y1 && o.b.y1 > y0) c = Math.max(c, (Math.min(b.x1, o.b.x1) - Math.max(b.x0, o.b.x0)) / Math.max(b.w, .05 * em)); return c; };
     const cruzado = b => l.some(o => o.b !== b && o.b.h > .45 * em && o.b.y0 < b.cy - .2 * em && o.b.y1 > b.cy + .2 * em && o.t.some(p => Math.abs(p.y - b.cy) < .1 * em && p.x > b.x0 + .02 * em && p.x < b.x1 - .02 * em)); // o corte do t nao e hifen
     for (const x of l) { const { t, b } = x, m = t.filter(p => p.x > b.x0 + b.w * .3 && p.x < b.x1 - b.w * .3), lado = t[0].x < t.at(-1).x ? [t[0], t.at(-1)] : [t.at(-1), t[0]], fundo = m.length ? Math.max(...m.map(p => p.y)) : b.cy, funda = fundo - (lado[0].y + lado[1].y) / 2, vaiEVem = t.length > 2 && Math.abs(lado[1].x - lado[0].x) > .72 * b.w;
@@ -65,11 +70,11 @@ const Canto = (() => {
       if (l.length > 1 && b.h < .34 * em && b.w > .2 * em && b.w < 1.7 * em && b.h < .75 * b.w && b.cy > topo - .05 * em && b.cy < base + .12 * em && cobre(b, b.cy - .5 * em, b.cy + .5 * em) < .3 && !cruzado(b)) { hifens.push(x); continue; }
       if (l.length > 1 && b.h < .42 * em && b.w < .32 * em && b.cy > base - .16 * em && cobre(b) < .4 && l.some(o => o !== x && o.b.cx < b.cx)) { virg.push({ ...x, c: b.h > .14 * em || b.w > .14 * em ? "," : "." }); continue; }
       letras.push(x); }
-    const P = [], sobre = []; for (const x of letras) { const { t, b } = x; if ((b.h < .3 * em && b.w < 1.6 * em) || (b.h < .3 * b.w && b.h < .4 * em)) { sobre.push(x); continue; }
+    const P = [], sobre = []; for (const x of letras) { const { t, b } = x; if (x.ag || (b.h < .3 * em && b.w < 1.6 * em) || (b.h < .3 * b.w && b.h < .4 * em)) { sobre.push(x); continue; }
       if (b.w < .5 * em || t.length < 8) { P.push({ g: t, x: b.cx, ini: true, b }); continue; }
       const c = []; for (let i = 3; i < t.length - 3; i++) { const a = t[i - 2].y - t[i].y, d = t[i + 2].y - t[i].y; if (((a <= 0 && d < 0) || (a >= 0 && d > 0)) && t[i + 2].x >= t[i - 2].x - .02 * em && (!c.length || i - c.at(-1) > 2)) c.push(i); }
       let k = 0; for (const i of [...c, t.length - 1]) { const g = t.slice(k, i + 1); if (g.length > 1) { const bb = R.caixa([g]); P.push({ g, x: bb.cx, ini: k === 0, b: bb, corta: true }); } k = i; } }
-    for (const x of sobre) { let m = null, d = .75 * em; for (const p of P) { const q = Math.max(0, p.b.x0 - x.b.cx, x.b.cx - p.b.x1) + .25 * Math.abs(p.x - x.b.cx); if (q < d) { d = q; m = p; } } P.push({ g: x.t, x: m ? m.x + 1e-4 * em : x.b.cx, ini: true, b: x.b, marca: true, presa: !!m }); }
+    for (const x of sobre) { let m = null, d = (x.ag ? 1.1 : .75) * em; const cx = x.ag ? .5 * x.b.cx + .5 * x.b.x0 : x.b.cx; for (const p of P) { if (p.marca || (x.ag && p.b.y0 < x.b.y1 - .45 * em && p.b.y1 < x.b.y1 + .2 * em)) continue; const q = Math.max(0, p.b.x0 - cx, cx - p.b.x1) + .25 * Math.abs(p.x - cx) + (x.ag && p.b.y0 < x.b.y0 ? .5 * em : 0); if (q < d) { d = q; m = p; } } P.push({ g: x.t, x: m ? m.x + 1e-4 * em : x.b.cx, ini: true, b: x.b, marca: true, presa: !!m, ag: x.ag && !!m }); }
     P.sort((a, b) => a.x - b.x); const n = P.length; if (!n) return null;
     const vao = [0]; let dir = -1e9; const esq = Array(n + 1).fill(1e9); for (let i = n - 1; i >= 0; i--) esq[i] = Math.min(esq[i + 1], P[i].presa ? 1e9 : P[i].b.x0); for (let i = 1; i <= n; i++) { if (!P[i - 1].presa) dir = Math.max(dir, P[i - 1].b.x1); vao.push(P[i] && (!P[i].ini || P[i].presa) ? -9 : (esq[i] - dir) / em); }
     const F = Array.from({ length: n + 1 }, () => ({})); // fronteira antes do pedaco i
@@ -78,7 +83,13 @@ const Canto = (() => {
     for (const v of virg) { let i = P.findIndex(p => p.x > v.b.cx); if (i < 0) i = n; F[i].v = v.c; }
     const antes = arcos.some(a => a.solto && a.b.cx < P[0].b.x1 && a.b.x0 < P[0].b.x0) ? "‿" : F[0].h ? "-" : ""; return { P, F, vao, em, base, topo, n, antes, memo: new Map(), hifens: hifens.length, arcos: arcos.length }; }
   const junta = l => { const r = []; for (const p of l) { const k = p.ini ? -1 : r.findIndex(u => Math.hypot(u.at(-1).x - p.g[0].x, u.at(-1).y - p.g[0].y) < 1e-6); if (k >= 0) r[k] = [...r[k], ...p.g.slice(1)]; else r.push(p.g); } return r; };
-  function letra(q, i, j) { const k = i * 512 + j; let r = q.memo.get(k); if (r === undefined) { r = null; const l = q.P.slice(i, j), b = l.reduce((a, p) => ({ x0: Math.min(a.x0, p.b.x0), x1: Math.max(a.x1, p.b.x1) }), { x0: 1e9, x1: -1e9 }); if (b.x1 - b.x0 < 2.6 * q.em) { const { p, v } = classificar(junta(l)); r = { l: chances(p), p, v }; } q.memo.set(k, r); } return r; }
+  const AGUDO = { a: "á", e: "é", i: "í", o: "ó", u: "ú" };
+  /** Com um agudo por cima, a letra e lida sem ele e vira a vogal acentuada. */
+  function lerLetra(l) {
+    const { p, v } = classificar(junta(l)), s = l.filter(x => !x.ag); if (s.length === l.length) return { l: chances(p), p, v }; const n = new Float32Array(p.length); if (!s.length) return { l: chances(n), p: n, v };
+    const b = classificar(junta(s)).p; for (let i = 0; i < p.length; i++) n[i] = .3 * p[i] + .02 * b[i]; for (const c in AGUDO) { const i = CH.indexOf(c), k = IX.get(AGUDO[c]); n[k] += .68 * (b[i] + b[i + 26] + b[k] + (c === "i" ? .8 * (b[CH.indexOf("l")] + b[CH.indexOf("I")]) : 0)); n[i] *= .1; n[i + 26] *= .1; }
+    return { l: chances(n, true), p: n, v }; }
+  function letra(q, i, j) { const k = i * 512 + j; let r = q.memo.get(k); if (r === undefined) { r = null; const l = q.P.slice(i, j), b = l.reduce((a, p) => ({ x0: Math.min(a.x0, p.b.x0), x1: Math.max(a.x1, p.b.x1) }), { x0: 1e9, x1: -1e9 }); if (b.x1 - b.x0 < 2.6 * q.em) { r = lerLetra(l); } q.memo.set(k, r); } return r; }
   const quebra = g => g < 0 ? K.qb : g < .7 ? K.qb * (1 - g / .7) ** K.qe + .3 : .15 * Math.max(0, 2 - g), junto = g => g < .35 ? 0 : Math.min(7, 5 * (g - .35));
 
   /** Feixe da esquerda para a direita. op: {de, ate, soSilaba, continua, fixo}. Devolve as melhores leituras. */
