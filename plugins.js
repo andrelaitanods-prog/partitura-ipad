@@ -23,8 +23,8 @@ Object.assign(Partitura.prototype, {
   },
   /** Onde comeca cada linha, segundo Gould: larguras parecidas, sem compasso sozinho no fim, secoes no comeco. */
   linhasGould(peso, cabe, secoes) {
-    const n = this.total, w = [], quebra = [], pref = []; for (let m = 0; m < n; m++) { w.push(peso(m)); quebra.push(m && this.temQuebra(m) ? 1 : 0); let v = 0; if (m && secoes) { const c = this.comp[0][m], a = this.comp[0][m - 1]; if (c.getElementsByTagName("rehearsal").length) v = .09; else if (c.querySelector('repeat[direction="forward"]') || a.querySelector('repeat[direction="backward"]') || /light-light/.test(texto(filhos(a, "barline").at(-1), "bar-style"))) v = .06; } pref.push(v); }
-    const l = Gould.sistemas(w, cabe, cabe, quebra, pref); if (!l.length) return null; return l.reduce((a, b) => b.custo / b.n + b.n * .004 < a.custo / a.n + a.n * .004 ? b : a).inicios;
+    const n = this.total, us = [], w = [], quebra = [], pref = []; for (let m = 0; m < n; m++) { if (this.temJunto(m)) { w[w.length - 1] = Math.min(cabe, w.at(-1) + peso(m)); continue; } us.push(m); w.push(peso(m)); quebra.push(m && this.temQuebra(m) ? 1 : 0); let v = 0; if (m && secoes) { const c = this.comp[0][m], a = this.comp[0][m - 1]; if (c.getElementsByTagName("rehearsal").length) v = .09; else if (c.querySelector('repeat[direction="forward"]') || a.querySelector('repeat[direction="backward"]') || /light-light/.test(texto(filhos(a, "barline").at(-1), "bar-style"))) v = .06; } pref.push(v); }
+    const l = Gould.sistemas(w, cabe, cabe, quebra, pref); if (!l.length) return null; return l.reduce((a, b) => b.custo / b.n + b.n * .004 < a.custo / a.n + a.n * .004 ? b : a).inicios.map(i => us[i] ?? n);
   }
 });
 const SINAIS_XML = new Set("p pp ppp pppp ppppp pppppp f ff fff ffff fffff ffffff mp mf sf sfp sfpp fp rf rfz sfz sffz fz n pf sfzp".split(" "));
