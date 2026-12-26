@@ -43,7 +43,7 @@ function desenhar(l, aperto = 0) {
   vrv.setOptions({ breaks: "auto", pageWidth: Math.max(100, larg * 100 / cfg.escala), pageHeight: 60000, adjustPageHeight: true, minLastJustification: 0, header: "none", footer: "none",
     scale: cfg.escala, pageMarginTop: 60, pageMarginBottom: 60, pageMarginLeft: 10, pageMarginRight: 10, spacingLinear: lin, spacingNonLinear: nlin, spacingStaff: 14, mnumInterval: 1, measureMinWidth: 15, svgRemoveXlink: true });
   vrv.loadData(P.trecho(l.a, l.b, visiveis).replace(/<note\b[^>]*print-object="no"[^>]*>/g, t => t.replace(/ (print-object|color)="[^"]*"/g, "").replace("<note", '<note color="#aab0ba"')));
-  l.div.innerHTML = vrv.renderToSVG(1);
+  l.div.innerHTML = vrv.renderToSVG(1); desenhar.n = (desenhar.n || 0) + 1;
   if (l.div.querySelectorAll("g.system").length > 1) { // nao coube numa linha so: aperta e, em ultimo caso, passa compassos para uma linha nova
     if (aperto < 3) return desenhar(l, aperto + 1);
     if (l.b - l.a > 1) { const meio = Math.ceil((l.a + l.b) / 2), div = l.div.cloneNode(false), n = { a: meio, b: l.b, div, geo: null, feita: false }; div._l = n; l.b = meio; l.div.after(div); linhas.splice(linhas.indexOf(l) + 1, 0, n); obs.observe(div); return desenhar(l); }
@@ -326,8 +326,8 @@ addEventListener("keydown", e => {
   if (dig && !e.shiftKey) return faz(() => apertar(dig));
   if (["/", "*", "-"].includes(k)) return faz(() => apertar(k)); if (k === "." || k === "," || e.code === "NumpadDecimal") return faz(() => apertar("."));
   if (k === "Enter" || k === "+") return faz(() => apertar(k));
-  const m = { ArrowUp: () => moverSel(1), ArrowDown: () => moverSel(-1), ArrowLeft: () => andar(-1), ArrowRight: () => andar(1), Escape: () => { if (selB || colando || carimbo || ferr === "laco") desmarcar(); else sair(); }, Delete: () => ACOES_BARRA.apagar(), Backspace: () => ACOES_BARRA.apagar(), l: () => { ferr = ferr === "laco" ? "lapis" : "laco"; marcar(); }, " ": tocar,
-    n: () => { if (!cursor) return avisar("Toque no compasso onde quer começar."); entrada = !entrada; marcar(); }, r: repetir, s: ligar2, h: () => grampo(e.shiftKey ? "diminuendo" : "crescendo"), k: janelaInserir, t: janelaInserir, q: janelaInserir }[k.length === 1 ? l : k];
+  const m = { ArrowUp: () => moverSel(1), ArrowDown: () => moverSel(-1), ArrowLeft: () => andar(-1), ArrowRight: () => andar(1), Escape: () => { if (selB || colando || carimbo || ferr === "laco") desmarcar(); else if (ferr === "livre") ferramenta("lapis"); else sair(); }, Delete: () => ACOES_BARRA.apagar(), Backspace: () => ACOES_BARRA.apagar(), l: () => { ferr = ferr === "laco" ? "lapis" : "laco"; marcar(); }, " ": tocar,
+    n: () => { if (!cursor) return avisar("Toque no compasso onde quer começar."); entrada = !entrada; marcar(); }, r: repetir, s: ligar2, h: () => grampo(e.shiftKey ? "diminuendo" : "crescendo"), p: () => ferramenta("livre"), k: janelaInserir, t: janelaInserir, q: janelaInserir }[k.length === 1 ? l : k];
   if (m) faz(m);
 });
 function moverSel(n) { if (!sel.length) return; mudou(() => P.mover(sel, n)); const a = P.achar(sel.at(-1)); if (a && !a.e.pausa) bip(P.altura(a.n), a.p, a.m); marcar(); }
@@ -366,7 +366,7 @@ function ajustarTela() {
 }
 function pintar() {
   const dp = devicePixelRatio || 1; ctx.setTransform(dp, 0, 0, dp, 0, 0); ctx.clearRect(0, 0, tela.width, tela.height);
-  const o = folha.getBoundingClientRect(), a = area.getBoundingClientRect(); ctx.translate(o.left - a.left, o.top - a.top); ctx.scale(z, z); pintarSel(ctx);
+  const o = folha.getBoundingClientRect(), a = area.getBoundingClientRect(); ctx.translate(o.left - a.left, o.top - a.top); ctx.scale(z, z); Livre.pintar(o, a); pintarSel(ctx);
   ctx.lineCap = ctx.lineJoin = "round";
   for (const b of blocos) if (b.ref) { // compasso em que se esta escrevendo
     ctx.strokeStyle = b.ruim ? COR.duvida : "#12a150"; ctx.lineWidth = b.ref.S * .16; for (let i = 0; i < 5; i++) { ctx.beginPath(); ctx.moveTo(b.ref.x0, b.ref.topo + i * b.ref.S); ctx.lineTo(b.ref.x1, b.ref.topo + i * b.ref.S); ctx.stroke(); } // pauta verde: em uso; laranja: pendente
@@ -381,6 +381,7 @@ function pintar() {
   if (arrasto && !arrasto.sinal && !arrasto.alca) pintarArrasto();
   if (arrasto?.fio) { const s = arrasto.sinal, y = (s.y0 + s.y1) / 2, x = arrasto.parte === "fim" ? s.x0 : s.x1; ctx.strokeStyle = COR.sel; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(arrasto.fio.x, y); ctx.stroke(); }
   if (riscados?.p) { ctx.strokeStyle = "#8a4b4b"; ctx.lineWidth = 1.5; ctx.fillStyle = COR.papel + "aa"; ctx.beginPath(); ctx.arc(riscados.p.x, riscados.p.y, riscados.r, 0, 7); ctx.fill(); ctx.stroke(); }
+  Livre.pintarVivo(ctx);
 }
 const pautaDe = (p, s, m) => { const l = linhaDe(m), q = l && geo(l).pautas.find(x => x.m === m && x.p === p && x.s === s); return q && { l, q }; };
 const refDe = (l, q) => ({ x0: l.div.offsetLeft + q.x0, x1: l.div.offsetLeft + q.x1, topo: l.div.offsetTop + q.topo, S: q.S });
@@ -409,13 +410,14 @@ area.addEventListener("contextmenu", e => { e.preventDefault(); if (P && !e.targ
 area.addEventListener("pointerdown", e => {
   if (!P || e.target.closest("button,input") || e.button === 2) return; document.activeElement?.matches?.("#folha input,#titulo") && document.activeElement.blur(); fecharMenu();
   if (cfg.dedo && e.pointerType === "touch" && (idCaneta !== null || dedos.size)) { // segundo dedo: era pinca, nao escrita
-    if (idCaneta !== null && (atual || lacoPts || riscados)) { const p = atual?.at(-1) || lacoPts?.at(-1) || riscados.p, o = folha.getBoundingClientRect(); folha.querySelectorAll(".saindo").forEach(g => g.classList.remove("saindo")); if (atual && ativo && !ativo.ts.length) { blocos = blocos.filter(b => b !== ativo); ativo = null; } const id = idCaneta; atual = lacoPts = riscados = null; idCaneta = null; dedoDesce({ pointerId: id, clientX: p.x * z + o.left, clientY: p.y * z + o.top, pointerType: "touch" }); }
+    if (idCaneta !== null && (atual || lacoPts || riscados || Livre.vivo)) { const p = atual?.at(-1) || lacoPts?.at(-1) || riscados?.p || Livre.vivo.p || Livre.vivo.pts.at(-1), o = folha.getBoundingClientRect(); folha.querySelectorAll(".saindo").forEach(g => g.classList.remove("saindo")); if (atual && ativo && !ativo.ts.length) { blocos = blocos.filter(b => b !== ativo); ativo = null; } const id = idCaneta; atual = lacoPts = riscados = null; Livre.larga(); idCaneta = null; dedoDesce({ pointerId: id, clientX: p.x * z + o.left, clientY: p.y * z + o.top, pointerType: "touch" }); }
     dedoDesce(e); pintar(); return;
   }
   if (!ehCaneta(e)) { dedoDesce(e); return; }
   if (e.pointerType === "pen") { temCaneta = true; largarDedos(); }
   if (e.pointerType !== "touch") e.preventDefault();
   fecharOpcoes(); idCaneta = e.pointerId; cortado = false; try { area.setPointerCapture(e.pointerId); } catch { /* evento simulado */ }
+  if (ferr === "livre") { Livre.desce(ponto(e)); pintar(); return; }
   const p = ponto(e), h = alcaEm(e.clientX, e.clientY); if (h) { arrasto = { alca: h }; return; }
   if (ferr === "borracha") { riscados = { alvos: alvosBorracha(), sai: new Set(), p, ini: p, r: Math.max(8 / z, Math.min(.6 * 18 * cfg.escala / 100, 16 / z)) }; apagarEm(p); return; }
   const n = sel.length && !tintaAberta() && notaEm(p.x, p.y, .9, .7); if (n && sel.includes(n)) { arrasto = { y: p.y, S: alvo(p.x, p.y).q.S, d: 0, id: n, ini: p, laco: ferr === "laco" && caixaDoLaco() }; return; } // arrastar o que esta escolhido
@@ -491,16 +493,16 @@ area.addEventListener("pointermove", e => {
   if (e.pointerId !== idCaneta) return dedoMove(e);
   if (e.pointerType === "pen") ultCaneta = performance.now(); if (arrasto) { if (arrasto.alca) esticar(e.clientX, e.clientY); else arrastar(ponto(e)); return; }
   const c = e.getCoalescedEvents?.() || [];
-  for (const x of c.length ? c : [e]) { const p = ponto(x); if (riscados) apagarEm(p); else { const l = atual || lacoPts, u = l?.at(-1); if (l && Math.hypot(p.x - u.x, p.y - u.y) > .5 / z) l.push(p); if (atual?.pega) { const g = atual.pega, dx = Math.abs(p.x - g.ini.x), dy = Math.abs(p.y - g.ini.y); if (g.id && dy > .5 * g.S && dy > 1.8 * dx) comecarArrasto(); else if (Math.max(dx, dy) > (g.id ? .75 : .35) * g.S) { if (g.id || g.parte) atual.pega = null; else comecarArrasto(); } } } }
+  for (const x of c.length ? c : [e]) { const p = ponto(x); if (Livre.vivo) Livre.anda(p); else if (riscados) apagarEm(p); else { const l = atual || lacoPts, u = l?.at(-1); if (l && Math.hypot(p.x - u.x, p.y - u.y) > .5 / z) l.push(p); if (atual?.pega) { const g = atual.pega, dx = Math.abs(p.x - g.ini.x), dy = Math.abs(p.y - g.ini.y); if (g.id && dy > .5 * g.S && dy > 1.8 * dx) comecarArrasto(); else if (Math.max(dx, dy) > (g.id ? .75 : .35) * g.S) { if (g.id || g.parte) atual.pega = null; else comecarArrasto(); } } } }
   pintar();
 });
 const soltar = e => {
   if (e.pointerId !== idCaneta) return dedoSobe(e);
-  if (e.type === "pointercancel" && atual && canetaToque) { cortado = true; return; } // o Safari largou o ponteiro, mas o Pencil segue na tela: continua pelos eventos de toque
+  if (e.type === "pointercancel" && (atual || Livre.vivo?.pts) && canetaToque) { cortado = true; return; } // o Safari largou o ponteiro, mas o Pencil segue na tela: continua pelos eventos de toque
   fimTraco(e.pointerType);
 };
 /** Dois toques rapidos com a ponta do Pencil, no mesmo lugar: troca entre lapis e borracha. */
-const ferramenta = f => { if (f !== "laco" || ferr !== "laco") { soltarLaco(); colando = false; } ferr = f; if (P) { if (ferr === "laco") entender(false); marcar(); } };
+const ferramenta = f => { if (f !== "laco" || ferr !== "laco") { soltarLaco(); colando = false; } ferr = f === "livre" && ferr === "livre" ? "lapis" : f; if (P) { if (ferr === "laco" || ferr === "livre") entender(false); if (ferr === "livre") { sel = []; selB = null; entrada = false; } marcar(); } Livre.barra(); };
 let ultPonta = null;
 function toqueDuplo(p, t) {
   const S = 18 * cfg.escala / 100, u = ultPonta, agora = performance.now(); ultPonta = { x: p.x, y: p.y, q: agora, t }; if (!u || agora - u.q > 420 || Math.hypot(u.x - p.x, u.y - p.y) > Math.max(.7 * S, 9 / z)) return false;
@@ -509,6 +511,7 @@ function toqueDuplo(p, t) {
 }
 function fimTraco(tipo) {
   idCaneta = null; cortado = false; if (tipo !== "mouse") ultCaneta = performance.now();
+  if (Livre.vivo) { Livre.sobe(tipo); pintar(); return; }
   if (tipo === "touch" && atual && ferr === "lapis" && !carimbo && atual.every(q => Math.hypot(q.x - atual[0].x, q.y - atual[0].y) < 6 / z) && !blocos.some(b => b.ts.length)) { const p = atual[0], o = folha.getBoundingClientRect(); if (dedoNoSinal({ x: o.left + p.x * z, y: o.top + p.y * z }, p, 3)) { atual = null; ativo = null; blocos = []; pintar(); return; } } // escrevendo com o dedo: tocar num sinal abre a edicao dele
   if (atual?.pega?.id) { const g = atual.pega, p = atual.at(-1), dy = Math.abs(p.y - g.ini.y); if (dy > .3 * g.S && dy > 1.5 * Math.abs(p.x - g.ini.x)) comecarArrasto(); } // um grau so: movimento curto
   if (arrasto) { const a = arrasto; arrasto = null; if (a.alca) { marcar(); return; } if (a.sinal) { a.sinal.g.classList.remove("sel"); if (Math.hypot(a.dx || 0, a.dy || 0) > .5 * a.S) soltarSinal(a); if (a.sinal.g.isConnected) a.sinal.g.removeAttribute("transform"); pintar(); return; } esconderSuplementares(true); if (a.levar) { semArrasto(); colarEm({ x: a.laco.prim + a.levar.x - a.ini.x, y: a.levar.y }); pintar(); return; } if (a.laco && !a.d) { pintar(); const n = notaEm(a.ini.x, a.ini.y, .9, .7); if (n) abrirOpcoes(n); return; } if (a.d) { mudou(() => P.mover(sel, a.d)); const x = P.achar(a.id); if (x) bip(P.altura(x.n), x.p, x.m); marcar(); } else abrirOpcoes(a.id); return; }
@@ -530,7 +533,7 @@ function fimTraco(tipo) {
 area.addEventListener("pointerup", soltar); area.addEventListener("pointercancel", soltar);
 let canetaToque = false; const stylus = e => [...e.changedTouches].find(t => t.touchType === "stylus");
 area.addEventListener("touchstart", e => { if (stylus(e)) canetaToque = true; }, { passive: true });
-area.addEventListener("touchmove", e => { const t = cortado && atual && stylus(e); if (t) { atual.push(ponto({ clientX: t.clientX, clientY: t.clientY, pressure: t.force, timeStamp: e.timeStamp })); pintar(); } }, { passive: true });
+area.addEventListener("touchmove", e => { const t = cortado && (atual || Livre.vivo) && stylus(e); if (t) { const p = ponto({ clientX: t.clientX, clientY: t.clientY, pressure: t.force, timeStamp: e.timeStamp }); if (atual) atual.push(p); else Livre.anda(p); pintar(); } }, { passive: true });
 for (const n of ["touchend", "touchcancel"]) area.addEventListener(n, e => { if (!stylus(e)) return; canetaToque = false; if (cortado) { diario.push({ corte: n }); fimTraco("pen"); } }, { passive: true });
 area.addEventListener("scroll", pintar, { passive: true });
 function notaEm(x, y, rx, ry) {
@@ -753,14 +756,14 @@ function alvosBorracha(so) {
   return r;
 }
 function apagarEm(p) {
-  riscados.p = p; const R = riscados.r;
+  riscados.p = p; (riscados.rastro ||= []).push(p); const R = riscados.r;
   for (const b of blocos) { const n = b.ts.length; b.ts = b.ts.filter(t => !t.some((q, i) => { const a = t[i - 1] || q, L = Math.hypot(q.x - a.x, q.y - a.y), u = L ? Math.max(0, Math.min(1, ((p.x - a.x) * (q.x - a.x) + (p.y - a.y) * (q.y - a.y)) / L / L)) : 0; return Math.hypot(a.x + (q.x - a.x) * u - p.x, a.y + (q.y - a.y) * u - p.y) < R; })); if (b.ts.length !== n) { b.ruim = false; riscados.tinta = true; } }
   for (const a of riscados.alvos) if (!riscados.sai.has(a) && !(a.t === "haste" && [...riscados.sai].some(x => x.grupo === a.grupo && x.ids.some(i => a.ids.includes(i)))) && (a.pts ? a.pts.some(q => Math.hypot(q.x - p.x, q.y - p.y) < R) : Math.hypot(Math.max(0, a.x0 - p.x, p.x - a.x1), Math.max(0, a.y0 - p.y, p.y - a.y1)) < R * .55)) { riscados.sai.add(a); a.g.classList.add("saindo"); }
   pintar();
 }
 function fimBorracha(r) {
   blocos = blocos.filter(b => b.ts.length); if (!blocos.includes(ativo)) ativo = null;
-  const l = [...r.sai], notas = l.filter(a => a.t === "nota").map(a => a.id), outros = l.filter(a => a.t !== "nota" && !(a.id && notas.includes(a.id))); if (!l.length) { pintar(); botaoPronto(); return; }
+  const l = [...r.sai], notas = l.filter(a => a.t === "nota").map(a => a.id), outros = l.filter(a => a.t !== "nota" && !(a.id && notas.includes(a.id))); if (!l.length) { if (!r.tinta && r.rastro) Livre.borrar(r.rastro); pintar(); botaoPronto(); return; }
   if (outros.some(a => a.t === "haste") && notas.length) outros.splice(0, outros.length, ...outros.filter(a => a.t !== "haste" || !a.ids.some(i => notas.includes(i))));
   sel = [];
   // se a nota inteira foi apagada, os sinais dela vao junto; senao, sai so o sinal
@@ -828,11 +831,12 @@ function bip(h, p, m) { if (h && !h.unp) try { const pr = Sons.programa(p), tr =
 let carregando = 0;
 async function tocar() {
   if (toque) return pararToque(); if (carregando) { carregando = 0; $("#btTocar").textContent = "▶ Tocar"; return; }
-  const au = reg?.audio; if (au?.blob instanceof Blob) { if (au.de === P.exportar()) return tocarMuse(au.blob); if (!au.avisei) { au.avisei = true; avisar("A partitura mudou desde o áudio MuseSounds. Tocando com os sons do iPad; envie de novo ao PC para atualizar.", 5000); } }
+  const au = reg?.audio; if (au?.blob instanceof Blob) { if (semDesenho(au.de) === semDesenho(P.exportar())) return tocarMuse(au.blob); if (!au.avisei) { au.avisei = true; avisar("A partitura mudou desde o áudio MuseSounds. Tocando com os sons do iPad; envie de novo ao PC para atualizar.", 5000); } }
   const a = audio(), falta = Sons.faltam(); if (falta.length) { const eu = carregando = Date.now(), de = P; $("#btTocar").textContent = "Baixando sons…"; await Promise.allSettled(falta.map(x => Sons.carregar(a, x))); if (carregando !== eu || P !== de) return; carregando = 0; if (Sons.faltam().length) avisar("Sem internet para baixar os sons. Tocando com o som simples.", 3500); }
   tocarJa();
 }
 /** Audio feito pelo MuseScore do PC com MuseSounds; a linha segue pelo tempo de cada compasso. */
+const semDesenho = x => String(x).replace(/<\?desenho [^?]*\?>/g, ""); // riscar por cima nao muda o som
 function tocarMuse(blob) {
   const el = new Audio(URL.createObjectURL(blob)), marcas = []; let t = 0, seg = .6 / P.D; for (let m = 0; m < P.total; m++) { const v = +P.comp[0][m].querySelector("sound[tempo]")?.getAttribute("tempo") || 0; if (v) seg = 60 / v / P.D; else if (!m) seg = 60 / 120 / P.D; const d = P.ler(0, m).len * seg; marcas.push({ m, t0: t, t1: t + d }); t += d; }
   const ini = marcas[cursor?.m || 0]?.t0 || 0; toque = { osc: [{ stop() { el.pause(); URL.revokeObjectURL(el.src); } }], muse: el }; $("#btTocar").textContent = "■ Parar"; el.onended = pararToque; el.onloadedmetadata = () => { if (ini) el.currentTime = ini; };
@@ -979,8 +983,8 @@ function janelaEnsinar() {
 // ---------- abrir, guardar, enviar ----------
 function abrir(xml, r) {
   const nova = new Partitura(xml); pararToque();
-  P = nova; reg = r || { id: String(Date.now()) }; visiveis = P.partes.map((_, i) => i); sel = []; entrada = false; vi = 0; cursor = { p: 0, s: 1, vi: 0, m: 0, t: 0 }; blocos = []; ativo = null; selB = null; carimbo = null; colando = false; if (clip) clip.onde = null; mudou.u = undefined; area.scrollTop = 0; escritas.clear(); ligaPend = null; fecharOpcoes();
-  localStorage.setItem("partitura-ultima", reg.id); montar(); ajustarTela(); Grupo.abriu();
+  P = nova; reg = r || { id: String(Date.now()) }; visiveis = P.partes.map((_, i) => i); sel = []; entrada = false; vi = 0; cursor = { p: 0, s: 1, vi: 0, m: 0, t: 0 }; blocos = []; ativo = null; selB = null; carimbo = null; colando = false; if (clip) clip.onde = null; mudou.u = undefined; area.scrollTop = 0; escritas.clear(); ligaPend = null; fecharOpcoes(); Livre.mudou();
+  localStorage.setItem("partitura-ultima", reg.id); montar(); ajustarTela(); Livre.barra(); Grupo.abriu();
 }
 let relGuardar = 0;
 function guardarLogo() { Grupo.mexeu(); clearTimeout(relGuardar); relGuardar = setTimeout(guardarJa, 900); }
@@ -996,7 +1000,7 @@ async function enviar() {
 }
 $("#arquivo").onchange = async e => {
   const f = e.target.files[0]; e.target.value = ""; if (!f) return;
-  if (/\.(mp3|m4a|wav)$/i.test(f.name) || f.type.startsWith("audio/")) { if (!P) return avisar("Abra antes a partitura deste áudio.", 4000); reg.audio = { blob: new Blob([await f.arrayBuffer()], { type: f.type || "audio/mpeg" }), de: reg.enviada || P.exportar(), nome: f.name }; await guardarJa(); if (dlg.open) dlg.close(); return avisar(reg.audio.de === P.exportar() ? "Áudio guardado. O botão Tocar agora usa MuseSounds." : "Áudio guardado, mas a partitura mudou depois do envio. Envie de novo ao PC.", 5000); }
+  if (/\.(mp3|m4a|wav)$/i.test(f.name) || f.type.startsWith("audio/")) { if (!P) return avisar("Abra antes a partitura deste áudio.", 4000); reg.audio = { blob: new Blob([await f.arrayBuffer()], { type: f.type || "audio/mpeg" }), de: reg.enviada || P.exportar(), nome: f.name }; await guardarJa(); if (dlg.open) dlg.close(); return avisar(semDesenho(reg.audio.de) === semDesenho(P.exportar()) ? "Áudio guardado. O botão Tocar agora usa MuseSounds." : "Áudio guardado, mas a partitura mudou depois do envio. Envie de novo ao PC.", 5000); }
   try { const xml = await Arquivos.ler(f); await guardarJa(); abrir(xml, { id: String(Date.now()), arquivo: f.name.replace(/\.[^.]+$/, "") }); if (dlg.open) dlg.close(); guardarLogo(); } catch (x) { console.warn(x); avisar(x.message, 5000); }
 };
 const tamanho = d => { cfg.escala = Math.min(150, Math.max(35, cfg.escala + d)); salvarCfg(); remontar(); };

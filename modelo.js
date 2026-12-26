@@ -192,6 +192,7 @@ class Partitura {
       if (x === t) return;
       const e = this.el(x < t ? "backup" : "forward"); e.append(this.el("duration", Math.abs(x - t))); nl.push(e); t = x;
     };
+    const desenhos = [...c.childNodes].filter(n => n.nodeType === 7 && n.target === "desenho"); // caneta livre: fica no compasso
     const fim = dados.outros.filter(o => o.el.localName === "barline" && o.el.getAttribute("location") !== "left");
     const meio = dados.outros.filter(o => !fim.includes(o)).map((o, i) => ({ ...o, i })).sort((a, b) => a.t - b.t || a.i - b.i);
     const vozes = [...dados.vozes.entries()].filter(([, v]) => v.evs.length).sort((a, b) => a[0] - b[0]);
@@ -206,7 +207,7 @@ class Partitura {
     });
     for (const o of meio) { ir(o.t); nl.push(o.el); }
     ir(dados.len);
-    c.replaceChildren(...nl, ...fim.map(o => o.el));
+    c.replaceChildren(...nl, ...fim.map(o => o.el), ...desenhos);
   }
   /** Numero MusicXML da voz vi (0 a 3) da pauta s. */
   numeroVoz(p, dados, s, vi) {
@@ -1096,7 +1097,7 @@ class Partitura {
       const np = this.el("part"); np.setAttribute("id", this.partes[p].getAttribute("id"));
       for (let m = a; m < b; m++) {
         const c = this.comp[p][m].cloneNode(true);
-        filhos(c, "print").forEach(x => x.remove());
+        filhos(c, "print").forEach(x => x.remove()); for (const x of [...c.childNodes]) if (x.nodeType === 7) x.remove();
         if (m === a) {
           const mudaTempo = m === 0 || filhos(c, "attributes").some(x => filho(x, "time"));
           const prim = [...c.children].find(x => ["attributes", "note", "forward"].includes(x.localName));
