@@ -104,14 +104,24 @@ const Leitor = (() => {
     }
     return m;
   }
+  /** Um traco sozinho que ja e uma cabeca de nota: volta fechada, do tamanho de um espaco. */
+  function bola(p) {
+    if (p.nivel || p.t.length < 5) return false; const { b, t } = p; if (b.w < .4 || b.w > 1.8 || b.h < .4 || b.h > 1.5 || haste(t)) return false;
+    if (Math.hypot(t[0].x - t.at(-1).x, t[0].y - t.at(-1).y) > .5 * Math.max(b.w, b.h) && comp(t) < 2.3 * (b.w + b.h)) return false;
+    const q = R.classificar([t]).p; return q[C.aberta] + q[C.cheia] + q[C.pausaBloco] * .6 + q[C.ponto] > .5;
+  }
+  /** Duas cabecas uma em cima da outra, sem haste no grupo, sao duas notas e nunca um desenho so. */
+  const pilha = ps => { const l = ps.filter(p => p.bola); return l.length > 1 && l.some(a => l.some(b => b.b.cy - a.b.cy > .55 && Math.abs(a.b.cx - b.b.cx) < .8)) && !ps.some(p => !p.bola && haste(p.t)); };
   function agrupar(ps, espiar) {
+    for (const p of ps) p.bola = bola(p);
     const N = ps.length, viz = ps.map(() => []); for (let i = 0; i < N; i++) for (let j = i + 1; j < N; j++) if (perto(ps[i], ps[j]) < .95) { viz[i].push(j); viz[j].push(i); }
     const cand = ps.map((p, i) => {
       const vistos = new Set(), lista = [], fila = [[i]];
       while (fila.length && lista.length < 90) {
         const is = fila.shift(), k = is.join(); if (vistos.has(k)) continue; vistos.add(k);
         const g = { is, ps: is.map(j => ps[j]) }; g.b = cx(g.ps.map(q => q.t)); if (is.length > 1 && (g.b.w > 3.6 || g.b.h > 8 || g.ps.filter(q => q.nivel).length > 1)) continue;
-        lista.push(g); if (is.length < 6) for (const j of new Set(is.flatMap(a => viz[a]))) if (j > i && !is.includes(j)) fila.push([...is, j].sort((a, b) => a - b));
+        const junta = is.length > 1 && pilha(g.ps);
+        if (!junta) lista.push(g); if (is.length < 6) for (const j of new Set(is.flatMap(a => viz[a]))) if (j > i && !is.includes(j)) fila.push([...is, j].sort((a, b) => a - b));
       }
       for (const g of lista) { g.r = R.classificar(g.ps.map(q => q.t)); g.m = custo(g, g.r);
         if (g.is.length > 1) for (const q of g.ps) if (Math.max(q.b.w, q.b.h) < .5 && Math.min(...g.ps.filter(z => z !== q).map(z => perto(q, z))) > .28) g.m = { ...g.m, k: g.m.k + 2.6 };  }
@@ -227,9 +237,11 @@ const Leitor = (() => {
         const ac = acorde(g); if (ac) { g.ps0 = g.ps; g.ps = ac.ps; g.r = ac.r; g.m = { ...g.m, nome: NOTAS.reduce((a, c) => ac.r.p[C[c]] > ac.r.p[C[a]] ? c : a) }; base.p = ac.r.p; base.cl = g.m.nome; base.ts = ac.ps.map(p => p.t); }
         const c = cabecas(g), nivel = Math.max(0, ...g.ps.map(p => p.nivel || 0)), op = {}; if (nivel) base.grupo = g.ps.find(p => p.grupo)?.grupo;
         if (nivel) { op[NIVEL[Math.min(4, nivel)]] = 0; if (nivel < 4) op[NIVEL[nivel + 1]] = 5; if (nivel > 1) op[NIVEL[nivel - 1]] = 4.6; } else for (const n of NOTAS) op[n] = lp(g.r.p[C[n]]) + ({ "32nd": .8, "64th": 2 }[n] || 0);
+        const bs = (g.ps0 || g.ps).filter(p => p.bola), vazia = p => p.b.h > .6 && p.b.w > .6 && comp(p.t) < 2.1 * (p.b.w + p.b.h) && R.classificar([p.t]).p[C.aberta] > .6;
+        if (!nivel && bs.length > 1 && bs.every(vazia)) { const m = Math.min(...Object.values(op)); for (const n in op) op[n] += n === "half" ? 0 : 2.5; op.half = Math.min(op.half, m); } // cabecas vazias: minima
         if (ac) for (const e of ac.ex) if (!c.cs.some(q => Math.abs(q.y - e.y) < .3 && Math.abs(q.x - e.x) < .7)) c.cs.push(e);
         saida.push({ tipo: "nota", x: c.cs[0].x, cabecas: c.cs, h: c.h, op, pontos: 0, ...base });
-      } else if (nome === "aberta") saida.push({ tipo: "nota", x: g.b.cx, cabecas: [{ x: g.b.cx, y: g.b.cy }], op: { whole: 0 }, semHaste: true, pontos: 0, ...base });
+      } else if (nome === "aberta") saida.push({ tipo: "nota", x: g.b.cx, cabecas: [{ x: g.b.cx, y: g.b.cy }], op: { whole: 0, half: 3 }, semHaste: true, pontos: 0, ...base });
       else if (nome === "pausaBloco") { const y = g.b.cy; saida.push({ tipo: "pausa", x: g.b.cx, op: { whole: Math.max(0, y - 1.5) * 4, half: Math.max(0, 1.5 - y) * 4 }, pontos: 0, ...base }); }
       else if (PAUSAS[nome]) { const op = {}; for (const c in PAUSAS) op[PAUSAS[c]] = lp(g.r.p[C[c]]); saida.push({ tipo: "pausa", x: g.b.cx, op, pontos: 0, ...base }); }
       else if (nome === "cheia") soltas.push({ g, base }); else if (nome === "haste") hastes.push({ g, base, h: haste(g.ps[0].t) || { x: g.b.cx, x0: g.b.cx, x1: g.b.cx, y0: g.b.y0, y1: g.b.y1 } });
