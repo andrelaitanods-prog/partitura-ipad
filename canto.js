@@ -44,9 +44,15 @@ const Canto = (() => {
 
   // ---------- a tinta ----------
   const med = l => { const s = [...l].sort((a, b) => a - b); return s.length ? s[s.length >> 1] : 0; };
+  /** O Safari pode entregar pontos repetidos ou fora de ordem: na tela o risco parece certo, mas o caminho vai e volta. Tira as repeticoes e desfaz os nos. */
+  function desembaraca(t, em) {
+    if (t.length < 5) return t; const d = (a, b) => Math.hypot(a.x - b.x, a.y - b.y), tol = .025 * em, r = [t[0]];
+    for (let i = 1; i < t.length; i++) { const p = t[i]; let rep = d(p, r.at(-1)) < 1e-6; for (let k = r.length - 2; k >= 0 && k > r.length - 18 && !rep; k--) if (d(p, r[k]) < tol) rep = true; if (!rep || i === t.length - 1) r.push(p); }
+    for (let v = 0, mudou = true; mudou && v < 6; v++) { mudou = false; for (let i = 0; i < r.length - 2; i++) { let m = .04 * em, q = 0; for (let j = i + 2; j < Math.min(r.length, i + 12); j++) { const g = d(r[i], r[i + 1]) + (r[j + 1] ? d(r[j], r[j + 1]) : 0) - d(r[i], r[j]) - (r[j + 1] ? d(r[i + 1], r[j + 1]) : 0); if (g > m) { m = g; q = j; } } if (q) { r.splice(i + 1, q - i, ...r.slice(i + 1, q + 1).reverse()); mudou = true; } } }
+    return r; }
   /** A Pencil manda pontos muito juntos, arredondados e tremidos: refaz o traco com passo igual e sem tremor. */
   function alisa(t, em) {
-    if (t.length < 3) return t; const passo = .03 * em, r = [t[0]]; let falta = passo; for (let i = 1; i < t.length; i++) { let a = t[i - 1]; const b = t[i]; let d = Math.hypot(b.x - a.x, b.y - a.y); while (d >= falta) { const k = falta / d; a = { ...b, x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k }; r.push(a); d -= falta; falta = passo; } falta -= d; }
+    t = desembaraca(t, em); if (t.length < 3) return t; const passo = .03 * em, r = [t[0]]; let falta = passo; for (let i = 1; i < t.length; i++) { let a = t[i - 1]; const b = t[i]; let d = Math.hypot(b.x - a.x, b.y - a.y); while (d >= falta) { const k = falta / d; a = { ...b, x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k }; r.push(a); d -= falta; falta = passo; } falta -= d; }
     r.push(t.at(-1)); let l = r; for (let v = 0; v < 2; v++) l = l.map((p, i) => { const m = Math.min(2, i, l.length - 1 - i); let x = 0, y = 0; for (let k = i - m; k <= i + m; k++) { x += l[k].x; y += l[k].y; } return { ...p, x: x / (2 * m + 1), y: y / (2 * m + 1) }; });
     return l.filter((_, i) => i % 2 === 0 || i === l.length - 1); }
   /** Tira hifens, arcos de elisao e virgulas; corta o resto em pedacos da esquerda para a direita. */
@@ -113,7 +119,7 @@ const Canto = (() => {
     return r; }
   /** A primeira letra e maiuscula? Pelas formas diferentes ou, nas iguais, pelo tamanho. */
   function grande(q, x) { const l = x._.ls[0], p = letra(q, l.i, l.j).p, c = SEM[l.c] || l.c, m = IX.get(c); if (m === undefined || m > 25) return false; const h = i => { const P = q.P.slice(i.i, i.j).filter(p => !p.marca || p.b.y1 > q.topo); return P.length ? Math.max(...P.map(p => p.b.y1)) - Math.min(...P.map(p => p.b.y0)) : 0; }, baixas = x._.ls.slice(1).filter(l => /[aceimnorsuvxz]/.test(SEM[l.c] || l.c)).map(h);
-    if (/[abdefghilmnqrt]/.test(c)) return p[m + 26] > 3 * p[m] && p[m + 26] > .4 && (!baixas.length || /[bdfhlt]/.test(c) || h(l) > 1.25 * med(baixas)); return baixas.length > 0 && h(l) > 1.6 * med(baixas) && p[m + 26] > .15; }
+    if (/[abdefghilmnqrt]/.test(c)) return p[m + 26] > 3 * p[m] && p[m + 26] > .4 && (!baixas.length || /[bdfhlt]/.test(c) || h(l) > 1.25 * med(baixas)); return baixas.length > 0 && h(l) > (l.i ? 2.4 : 1.6) * med(baixas) && p[m + 26] > .15; }
   /** Reparte a tinta de uma silaba pelas letras de um texto conhecido (para aprender com a correcao). */
   function alinhar(ts, txt) { if (!W) return []; const q = preparar(ts); if (!q) return []; q.F.forEach(f => { f.h = f.u = false; f.v = ""; }); const t = txt.toLowerCase().replace(/[^a-záàâãéêíóôõúç]/g, ""); if (!t) return []; montar(); const x = no(), y = desce(x, t); y.fim = t; let k = 1e7; const m = n => { n.id ||= ++k; n.f?.forEach(m); }; m(x); const f = buscar(q, { fixo: x })[0]; return f ? letrasDe(f.u).map((l, i) => ({ c: i === 0 && txt[0] !== txt[0].toLowerCase() && !SEM[l.c] ? l.c.toUpperCase() : l.c, ts: junta(q.P.slice(l.i, l.j)) })) : []; }
   /** lista: correcoes da pessoa, {c: "letra:a", ts}; palavras: as que ela ja escreveu a mao. */

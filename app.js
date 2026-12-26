@@ -425,7 +425,7 @@ area.addEventListener("pointerdown", e => {
   if (!ehCaneta(e)) { dedoDesce(e); return; }
   if (e.pointerType === "pen") { temCaneta = true; largarDedos(); }
   if (e.pointerType !== "touch") e.preventDefault();
-  fecharOpcoes(); idCaneta = e.pointerId; cortado = false; try { area.setPointerCapture(e.pointerId); } catch { /* evento simulado */ }
+  fecharOpcoes(); idCaneta = e.pointerId; cortado = false; horaPonto = 0; try { area.setPointerCapture(e.pointerId); } catch { /* evento simulado */ }
   if (ferr === "livre" || ferr === "letra") { (ferr === "letra" ? LetraCaneta : Livre).desce(ponto(e)); pintar(); return; }
   const p = ponto(e), h = alcaEm(e.clientX, e.clientY); if (h) { arrasto = { alca: h }; return; }
   if (ferr === "borracha") { riscados = { alvos: alvosBorracha(), sai: new Set(), p, ini: p, r: Math.max(8 / z, Math.min(.6 * 18 * cfg.escala / 100, 16 / z)) }; apagarEm(p); return; }
@@ -504,11 +504,15 @@ function escolherBloco(p) {
   ativo = blocos.find(b => b.p === a.q.p && b.s === a.q.s && b.m === a.q.m);
   if (!ativo) blocos.push(ativo = { p: a.q.p, s: a.q.s, m: a.q.m, ts: [], ref: refDe(a.l, a.q) });
 }
+/** Pontos novos deste movimento, na ordem em que a caneta passou. O Safari as vezes repete os de antes ou os entrega trocados. */
+const entrega = { pontos: 0, repetidos: 0, trocados: 0, semHora: 0 }; // como este aparelho entrega os pontos: vai junto com as amostras de escrita
+let horaPonto = 0; function emOrdem(e) {
+  const c = [...(e.getCoalescedEvents?.() || [])]; if (!c.length) return [e]; entrega.pontos += c.length; if (c.some(x => !(x.timeStamp > 0))) { entrega.semHora += c.length; return c; } c.forEach((x, i) => { if (i && x.timeStamp < c[i - 1].timeStamp) entrega.trocados++; if (x.timeStamp < horaPonto) entrega.repetidos++; });
+  const l = c.map((x, i) => [x, i]).sort((a, b) => a[0].timeStamp - b[0].timeStamp || a[1] - b[1]).map(a => a[0]).filter(x => x.timeStamp >= horaPonto); if (!l.length) return [e]; horaPonto = l.at(-1).timeStamp; return l; }
 area.addEventListener("pointermove", e => {
   if (e.pointerId !== idCaneta) return dedoMove(e);
   if (e.pointerType === "pen") ultCaneta = performance.now(); if (arrasto) { if (arrasto.alca) esticar(e.clientX, e.clientY); else arrastar(ponto(e)); return; }
-  const c = e.getCoalescedEvents?.() || [];
-  for (const x of c.length ? c : [e]) { const p = ponto(x); if (canetaExtra()) canetaExtra().anda(p); else if (riscados) apagarEm(p); else { const l = atual || lacoPts, u = l?.at(-1); if (l && Math.hypot(p.x - u.x, p.y - u.y) > .5 / z) l.push(p); if (atual?.pega) { const g = atual.pega, dx = Math.abs(p.x - g.ini.x), dy = Math.abs(p.y - g.ini.y); if (g.id && dy > .5 * g.S && dy > 1.8 * dx) comecarArrasto(); else if (Math.max(dx, dy) > (g.id ? .75 : .35) * g.S) { if (g.id || g.parte) atual.pega = null; else comecarArrasto(); } } } }
+  for (const x of emOrdem(e)) { const p = ponto(x); if (canetaExtra()) canetaExtra().anda(p); else if (riscados) apagarEm(p); else { const l = atual || lacoPts, u = l?.at(-1); if (l && Math.hypot(p.x - u.x, p.y - u.y) > .5 / z) l.push(p); if (atual?.pega) { const g = atual.pega, dx = Math.abs(p.x - g.ini.x), dy = Math.abs(p.y - g.ini.y); if (g.id && dy > .5 * g.S && dy > 1.8 * dx) comecarArrasto(); else if (Math.max(dx, dy) > (g.id ? .75 : .35) * g.S) { if (g.id || g.parte) atual.pega = null; else comecarArrasto(); } } } }
   pintar();
 });
 const soltar = e => {
@@ -921,7 +925,7 @@ async function janelaInicio() {
     <h3>Escrita à mão</h3><div class="op"><button data-x="escrita">Minha escrita (${cfg.meus.length})</button><button data-x="ensinar">Ensinar minha letra</button><button data-x="ajuda">Como escrever</button><button data-x="diario">Enviar amostras da minha escrita</button></div><h3>Aparência</h3><div class="op"><button data-x="cores">Cores</button></div><h3>Tamanho da pauta (muda quantos compassos cabem na linha)</h3><div class="op"><button data-x="tam|-10">Menor</button><button data-x="tam|10">Maior</button></div><h3>Números de cima do teclado</h3><div class="op"><button data-x="num">${cfg.numeros === "valores" ? "Valores das notas (como no keypad)" : "Intervalos (como no Sibelius)"}</button></div><h3>Aplicativo</h3><div class="op">${instalado ? "" : '<button data-x="instalar">Instalar</button>'}<button data-x="versao">Procurar atualização</button><button data-x="copia">Guardar cópia de tudo</button><button data-x="trazer">Trazer cópia</button></div><p><small>Versão ${VERSAO}. Atualiza sozinho com internet.</small></p>${P ? '<div class="fim"><button data-x="fechar">Voltar</button></div>' : ""}`, {
     num: () => { cfg.numeros = cfg.numeros === "valores" ? "intervalos" : "valores"; salvarCfg(); janelaInicio(); }, instalar: janelaInstalar, versao: () => procurarVersao(true), copia: guardarCopia, trazer: pedirCopia,
     nova: janelaNova, abrir: () => $("#arquivo").click(), ensinar: janelaEnsinar, escrita: janelaEscrita, cores: () => janelaCores(), ajuda: janelaAjuda, tam: d => { if (P) tamanho(+d); },
-    diario: async () => { if (!diario.length) return avisar("Escreva alguma coisa primeiro."); const r = await Arquivos.enviar("minha-escrita.json", JSON.stringify({ exemplos: cfg.meus, diario })); if (r !== "cancelado") avisar("Amostras salvas. Elas servem para eu treinar o reconhecimento com a sua letra.", 4500); },
+    diario: async () => { if (!diario.length) return avisar("Escreva alguma coisa primeiro."); const r = await Arquivos.enviar("minha-escrita.json", JSON.stringify({ exemplos: cfg.meus, diario, entrega })); if (r !== "cancelado") avisar("Amostras salvas. Elas servem para eu treinar o reconhecimento com a sua letra.", 4500); },
     ir: async id => { await guardarJa(); const r = await Arquivos.pegar(id); if (tentar(() => { abrir(r.xml, r); return 1; })) dlg.close(); },
     apagar: async (id, b) => { if (b.dataset.certo) { await Arquivos.apagar(id); if (reg?.id === id) reg.apagada = true; janelaInicio(); } else { b.dataset.certo = 1; b.textContent = "Apagar mesmo?"; } }
   });
