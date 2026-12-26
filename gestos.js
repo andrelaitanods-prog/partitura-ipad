@@ -50,18 +50,21 @@ function tresDedos(g, t) {
   if (g.feito) return; g.feito = true; const dx = g.m.x - g.m0.x, r = g.m.r / (g.m0.r || 1);
   if (r < .72) copiar(); else if (r > 1.35) colar(); else if (dx < -50) desfazer(); else if (dx > 50) refazer(); else if (t - g.t < 500) { barraFixa = !barraFixa; comandos(); }
 }
+/** O dedo tocou num compasso sem tinta, e a caneta ja parou: nao e a palma. */
+function dedoLonge(d) { const o = folha.getBoundingClientRect(), a = alvo((d.x - o.left) / z, (d.y - o.top) / z); return !!a && !blocos.some(b => b.ts.length && b.m === a.q.m && b.p === a.q.p && b.s === a.q.s); }
 function tocouDedo(d, t) {
   toques = toques.filter(q => t - q.t < 380 && Math.hypot(q.x - d.x, q.y - d.y) < 30); toques.push({ t, x: d.x, y: d.y });
-  if (tintaAberta() && temCaneta) return; // com o Pencil em uso, quem fecha o compasso e o Pencil (a palma nao pode converter)
+  if (tintaAberta() && temCaneta && !(t - ultCaneta > 1200 && dedoLonge(d))) return; // com o Pencil em uso, quem fecha o compasso e o Pencil (a palma nao pode converter)
   if (tintaAberta()) { if (blocos.some(b => b.ts.length && !b.ruim)) { entender(false); return; } }
   const o = folha.getBoundingClientRect(), p = { x: (d.x - o.left) / z, y: (d.y - o.top) / z }, a = alvo(p.x, p.y); fecharOpcoes(); fecharMenu(); if (!a) return;
   const S = a.q.S, fora = a.y < a.q.topo - 3 * S || a.y > a.q.topo + 7 * S || a.x > a.q.x1 + S, iP = pautasVis().findIndex(x => x.p === a.q.p && x.s === a.q.s);
   if (carimbo) { const id = notaPerto(a); if (id) usarCarimbo(id); return; }
   if (clip?.tipo === "notas" && colando) { colarEm(p); return; }
+  if (toques.length === 1 && (campoPerto(d.x, d.y) || (soltarLaco(), dedoNoSinal(d, p)))) return;
   if (toques.length >= 2 && fora) { desmarcar(); return; }
   if (toques.length >= 3 && a.x < a.q.ini) { selB = { i0: iP, i1: iP, m0: 0, m1: P.total - 1 }; sel = []; marcar(); return; } // tres toques na clave: a pauta toda
   if (fora) { desmarcar(); return; }
-  const id = d.mouse || !selB ? notaEm(p.x, p.y, 1.1, .8) : null; if (id && toques.length === 1) { selB = null; selecionar(id, d.sh); if (!d.sh) abrirOpcoes(id); return; }
+  const id = notaEm(p.x, p.y, 1.1, .8); if (id && toques.length === 1) { selB = null; selecionar(id, d.sh); if (!d.sh) abrirOpcoes(id); return; }
   tocarFolha(p); sel = []; if (d.sh && selB) selB = { i0: Math.min(selB.i0, iP), i1: Math.max(selB.i1, iP), m0: Math.min(selB.m0, a.q.m), m1: Math.max(selB.m1, a.q.m) }; else selB = selB && selB.m0 === a.q.m && selB.m1 === a.q.m && selB.i0 === iP && toques.length === 1 ? null : { i0: iP, i1: iP, m0: a.q.m, m1: a.q.m };
   marcar();
 }

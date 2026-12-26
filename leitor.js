@@ -145,12 +145,32 @@ const Leitor = (() => {
     lista.forEach(({ q, n }, i) => {
       const noFim = Math.abs(q.b.cy - y) < 1.5; if (i > 0 && g.m && !["quarter", "half"].includes(g.m.nome) && (Math.abs(q.b.cy - y) > h.L * .45 || (!cima && q.b.cx > h.x + .3))) return; // bandeirola nao e nota do acorde
       if (!(i === 0 && n > .1) && !(q.ph > .55 && (noFim || q.b.w > .5) && q.b.h > .15 && q.b.w > .4)) return;
-      const j = cs.find(c => Math.abs(c.b.cy - q.b.cy) < .6 && Math.abs(c.b.cx - q.b.cx) < 1); if (j) { const u = { x0: Math.min(j.b.x0, q.b.x0), x1: Math.max(j.b.x1, q.b.x1), y0: Math.min(j.b.y0, q.b.y0), y1: Math.max(j.b.y1, q.b.y1) }; j.b = { ...u, cx: (u.x0 + u.x1) / 2, cy: (u.y0 + u.y1) / 2 }; } else cs.push({ b: q.b });
+      const j = cs.find(c => Math.abs(c.b.cy - q.b.cy) < .6 && Math.abs(c.b.cx - q.b.cx) < (Math.abs(c.b.cy - q.b.cy) > .3 && q.ph > .8 && c.ph > .8 && q.b.w > .7 && c.b.w > .7 ? .6 : 1)); if (j) { const u = { x0: Math.min(j.b.x0, q.b.x0), x1: Math.max(j.b.x1, q.b.x1), y0: Math.min(j.b.y0, q.b.y0), y1: Math.max(j.b.y1, q.b.y1) }; j.b = { ...u, cx: (u.x0 + u.x1) / 2, cy: (u.y0 + u.y1) / 2 }; } else cs.push({ b: q.b, ph: q.ph });
     });
     if (!cs.length) cs.push({ b: { cx: cima ? h.x0 : h.x1, cy: y } });
     return { h, cima, cs: cs.map(c => ({ x: c.b.cx, y: c.b.cy })) };
   }
 
+  /** Cabecas a mais presas na haste: tira do grupo antes de decidir o valor, senao parecem bandeirola. */
+  function acorde(g) {
+    if (g.ps.length < 2) return null; let h = null, dono = null; for (const p of g.ps) { const q = haste(p.t); if (q && (!h || q.L > h.L)) { h = q; dono = p; } } if (!h || h.L < 1.6) return null;
+    const c0 = cabecas(g), cs = c0.cs[0], fim = c0.cima ? h.y1 : h.y0, ex = [];
+    for (const p of g.ps) { if (p === dono || p.nivel) continue; const b = p.b; if (b.w < .45 || b.w > 2.3 || b.h < .28 || b.h > 1.7 || b.cy < h.y0 - 1 || b.cy > h.y1 + 1 || Math.abs(b.cx - h.x) > 1.4) continue;
+      if (Math.abs(b.cy - cs.y) < .45 && Math.abs(b.cx - cs.x) < .7) continue; const t = p.t, L = comp(t), fecha = Math.hypot(t[0].x - t.at(-1).x, t[0].y - t.at(-1).y) < .45 * Math.max(b.w, b.h) || L > 2.3 * (b.w + b.h); if (!fecha) continue; const q = R.classificar([t]).p, ph = q[C.cheia] + q[C.aberta] + q[C.pausaBloco] * .6; if (ph > (Math.abs(b.cy - fim) < .9 ? .9 : .5)) ex.push(p); }
+    if (!ex.length) return null; const ps = g.ps.filter(p => !ex.includes(p)), r = R.classificar(ps.map(p => p.t)), s = NOTAS.reduce((s, c) => s + r.p[C[c]], 0); if (s < .5) return null;
+    return { ps, r, ex: ex.map(p => ({ x: p.b.cx, y: p.b.cy })) };
+  }
+  /** Notas desenhadas uma em cima da outra sao um acorde, cada uma com a sua haste ou nao. */
+  function empilhar(saida) {
+    for (let i = 0; i < saida.length; i++) for (let j = i + 1; j < saida.length; j++) {
+      const a = saida[i], b = saida[j]; if (a.tipo !== "nota" || b.tipo !== "nota") continue; const inteiras = a.semHaste && b.semHaste, junta = a.cabecas.some(p => b.cabecas.some(q => { const dx = Math.abs(p.x - q.x), dy = Math.abs(p.y - q.y); return dx < (a.grupo || b.grupo ? .55 : .95) || (dx < .9 && dy > .85) || (dx < 1.3 && dy > .25 && dy < .8 && ((!a.h && !a.semHaste && b.h) || (!b.h && !b.semHaste && a.h))) || (inteiras && dx < 1.4 && dy > .3 && dy < .8); }));
+      if (!junta || (a.grupo && b.grupo) || (a.h && b.h && Math.abs(a.h.x - b.h.x) > (a.grupo || b.grupo ? .5 : 2.6))) continue;
+      const m = a.semHaste && !b.semHaste ? b : !a.semHaste && b.semHaste ? a : a.grupo ? a : b.grupo ? b : (a.h?.L || 0) >= (b.h?.L || 0) ? a : b, o = m === a ? b : a;
+      if (!m.grupo && !m.semHaste && !o.semHaste) { const op = {}; for (const k of new Set([...Object.keys(m.op), ...Object.keys(o.op)])) op[k] = ((m.op[k] ?? 6) + (o.op[k] ?? 6)) / 2; m.op = op; } else if (o.semHaste && !m.semHaste && !m.grupo && m.op.half !== undefined) m.op = { ...m.op, half: Math.max(0, m.op.half - 1.5) };
+      for (const c of o.cabecas) if (!m.cabecas.some(q => Math.abs(q.y - c.y) < .3 && Math.abs(q.x - c.x) < .8)) m.cabecas.push(c); if (o.h && m.h) m.h = { ...m.h, y0: Math.min(m.h.y0, o.h.y0), y1: Math.max(m.h.y1, o.h.y1) }; m.tr.push(...o.tr); m.pontos = Math.max(m.pontos, o.pontos); m.incerta = m.incerta && o.incerta;
+      saida.splice(saida.indexOf(o), 1); i = -1; break;
+    }
+  }
   /** Numero 3 de quialtera: dois bojos para a direita, de cima para baixo. */
   function ehTres(t) {
     const b = cx([t]); if (b.h < .5 || b.h > 2.2 || b.w < .22 || b.w > 1.6 || b.w > b.h * 1.5) return false; const n = t.length, lim = b.w * .3; let dir = 1, ref = t[0].x, inv = [];
@@ -194,7 +214,7 @@ const Leitor = (() => {
     let ts = tracos.filter(t => t.length).map(t => { const r = endireitar(t); return r; });
     if (ts.length === 1) { const b = cx(ts); if (b.w < .4 && b.h < .4) { const a = velhas.find(n => Math.abs(n.x - b.cx) < .8 && (n.pausa || Math.abs(n.y - b.cy) < .55)); if (a) return { cmds: [{ tipo: "selecionar", id: a.id }], estranhos }; } }
     ts = ts.filter(t => { const b = cx([t]); if (b.w < 1.3 || inversoes(t) < 4) return true;
-      const ids = velhas.filter(n => n.x > b.x0 - .3 && n.x < b.x1 + .3 && (n.pausa || (n.y > b.y0 - .7 && n.y < b.y1 + .7))).map(n => n.id); if (ids.length) cmds.push({ tipo: "apagar", ids }); return !ids.length; });
+      const ids = velhas.filter(n => n.x > b.x0 - .3 && n.x < b.x1 + .3 && (n.pausa || (n.y > b.y0 - .7 && n.y < b.y1 + .7 && (b.w > 2 || b.h > 1.3 || Math.abs(n.y - b.cy) < .6)))).map(n => n.id); if (ids.length) cmds.push({ tipo: "apagar", ids }); return !ids.length; });
     const gp = grampos(ts); ts = ts.filter(t => !gp.usados.has(t));
     const dn = typeof Letras !== "undefined" ? Letras.separar(ts) : { achadas: [], duvidas: [], resto: ts }; ts = dn.resto;
     const fora = new Set(cmds.flatMap(c => c.ids || [])), antigas = velhas.filter(n => !fora.has(n.id));
@@ -204,8 +224,10 @@ const Leitor = (() => {
     for (const g of gs) {
       const nome = g.m.nome, tr = [...new Set(g.ps.map(p => origem.get(p.o)))], base = { tr, p: g.r.p, cl: nome, ts: g.ps.map(p => p.t) }; g.tr = tr;
       if (NOTAS.includes(nome)) {
+        const ac = acorde(g); if (ac) { g.ps0 = g.ps; g.ps = ac.ps; g.r = ac.r; g.m = { ...g.m, nome: NOTAS.reduce((a, c) => ac.r.p[C[c]] > ac.r.p[C[a]] ? c : a) }; base.p = ac.r.p; base.cl = g.m.nome; base.ts = ac.ps.map(p => p.t); }
         const c = cabecas(g), nivel = Math.max(0, ...g.ps.map(p => p.nivel || 0)), op = {}; if (nivel) base.grupo = g.ps.find(p => p.grupo)?.grupo;
         if (nivel) { op[NIVEL[Math.min(4, nivel)]] = 0; if (nivel < 4) op[NIVEL[nivel + 1]] = 5; if (nivel > 1) op[NIVEL[nivel - 1]] = 4.6; } else for (const n of NOTAS) op[n] = lp(g.r.p[C[n]]) + ({ "32nd": .8, "64th": 2 }[n] || 0);
+        if (ac) for (const e of ac.ex) if (!c.cs.some(q => Math.abs(q.y - e.y) < .3 && Math.abs(q.x - e.x) < .7)) c.cs.push(e);
         saida.push({ tipo: "nota", x: c.cs[0].x, cabecas: c.cs, h: c.h, op, pontos: 0, ...base });
       } else if (nome === "aberta") saida.push({ tipo: "nota", x: g.b.cx, cabecas: [{ x: g.b.cx, y: g.b.cy }], op: { whole: 0 }, semHaste: true, pontos: 0, ...base });
       else if (nome === "pausaBloco") { const y = g.b.cy; saida.push({ tipo: "pausa", x: g.b.cx, op: { whole: Math.max(0, y - 1.5) * 4, half: Math.max(0, 1.5 - y) * 4 }, pontos: 0, ...base }); }
@@ -213,6 +235,10 @@ const Leitor = (() => {
       else if (nome === "cheia") soltas.push({ g, base }); else if (nome === "haste") hastes.push({ g, base, h: haste(g.ps[0].t) || { x: g.b.cx, x0: g.b.cx, x1: g.b.cx, y0: g.b.y0, y1: g.b.y1 } });
       else if (["sustenido", "bemol", "bequadro", "dobrado"].includes(nome)) acids.push({ alter: { sustenido: 1, bemol: -1, bequadro: 0, dobrado: 2 }[nome], b: g.b, g, base });
       else if (nome === "ponto") pontos.push(g); else marcas.push({ nome, g });
+    }
+    for (const g of pontos.slice()) { // ponto grande demais, alinhado com a cabeca de uma nota: e outra cabeca
+      const b = g.b; if (b.w < .5 || Math.max(b.w, b.h) < .62) continue; if (!saida.some(n => n.h && n.cabecas.some(c => Math.abs(c.x - b.cx) < .6) && b.cy > n.h.y0 - .8 && b.cy < n.h.y1 + .8) && !antigas.some(n => !n.pausa && Math.abs(n.x - b.cx) < .6 && Math.abs(n.y - b.cy) > .4)) continue;
+      pontos.splice(pontos.indexOf(g), 1); soltas.push({ g, base: { tr: g.tr, p: g.r.p, cl: "cheia", ts: g.ps.map(p => p.t) } });
     }
     // semibreve que ganhou haste, cabeca longe da haste, cabeca a mais no acorde
     for (const H of hastes) {
@@ -222,11 +248,12 @@ const Leitor = (() => {
       else if (v) cmds.push({ tipo: "valor", id: v.id, valor: "half" }); else if (H.g.b.h < 3.4) estranhos.push(...H.g.tr);
     }
     for (const s of soltas) if (!s.usada) {
-      const { cx: x, cy: y } = s.g.b, n = saida.find(n => n.h && Math.abs(n.h.x - x) < 1.5 && y > n.h.y0 - .8 && y < n.h.y1 + .8), v = antigas.find(n => !n.pausa && Math.abs(n.x - x) < .9);
+      const { cx: x, cy: y } = s.g.b, n = saida.find(n => n.h && Math.abs(n.h.x - x) < 1.5 && y > n.h.y0 - .8 && y < n.h.y1 + .8), v = antigas.find(n => !n.pausa && Math.abs(n.x - x) < .9) || antigas.find(n => !n.pausa && Math.abs(n.x - x) < 1.35 && Math.abs(n.y - y) > .25 && Math.abs(n.y - y) < .8);
       if (n && n.cabecas.some(c => Math.abs(c.y - y) < .45 && Math.abs(c.x - x) < .9)) continue; // retoque na mesma cabeca
       if (n && s.g.b.w < .4) continue; // fiapo solto perto da haste
       if (n) n.cabecas.push({ x, y }); else if (v) cmds.push({ tipo: "somar", id: v.id, y }); else if (Math.max(s.g.b.w, s.g.b.h) < .55) pontos.push(s.g); else saida.push({ tipo: "nota", x, cabecas: [{ x, y }], op: { quarter: 1, half: 2.5, eighth: 2.5 }, incerta: true, pontos: 0, ...s.base });
     }
+    empilhar(saida);
     const cab = () => [...saida.filter(n => n.tipo === "nota").flatMap(n => n.cabecas.map(c => ({ x: c.x, y: c.y, nova: n, c }))), ...antigas.filter(n => !n.pausa).map(n => ({ x: n.x, y: n.y, id: n.id }))];
     for (const p of pontos) {
       const { cx: x, cy: y } = p.b, l = [...cab(), ...saida.filter(n => n.tipo === "pausa").map(n => ({ x: n.x, y: 1.8, nova: n })), ...antigas.filter(n => n.pausa).map(n => ({ x: n.x, y: 1.8, id: n.id }))];

@@ -1,5 +1,5 @@
-// Guarda o app inteiro para abrir sem internet. 9aaeac30bf muda a cada build.
-const V = "9aaeac30bf", C = "partitura-" + V, A = ["./", "LICENCAS.txt", "app.js", "arquivos.js", "atualizar.js", "cores.js", "estilo.css", "extras.js", "faixa.js", "faixa_dados.js", "gestos.js", "gould.js", "grupo.js", "icone-180.png", "icone-512.png", "icones.js", "index.html", "leitor.js", "letras.js", "manifest.webmanifest", "modelo.js", "pesos.js", "pesos_letras.js", "pesos_texto.js", "plugins.js", "rede.js", "sons.js", "texto.js", "verovio.js"];
+// Guarda o app inteiro para abrir sem internet. 98fcd6fe72 muda a cada build.
+const V = "98fcd6fe72", C = "partitura-" + V, A = ["./", "LICENCAS.txt", "app.js", "arquivos.js", "atualizar.js", "cores.js", "estilo.css", "extras.js", "faixa.js", "faixa_dados.js", "gestos.js", "gould.js", "grupo.js", "icone-180.png", "icone-512.png", "icones.js", "index.html", "leitor.js", "letras.js", "manifest.webmanifest", "modelo.js", "pesos.js", "pesos_letras.js", "pesos_texto.js", "plugins.js", "rede.js", "sons.js", "texto.js", "toque.js", "verovio.js"];
 // ?v= evita que a rede devolva um arquivo velho guardado no caminho e misture duas versoes.
 const baixar = c => Promise.all(A.map(async u => { const r = await fetch(u + "?v=" + V, { cache: "reload" }); if (!r.ok) throw new Error(u + " " + r.status); await c.put(u, r); }));
 self.addEventListener("install", e => e.waitUntil(caches.open(C).then(baixar).then(() => self.skipWaiting())));
