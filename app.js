@@ -582,25 +582,26 @@ function entender(forcar, fica, voltas = 0) {
 }
 function converter(b, forcar, soVer) { // soVer: so diz se a tinta inteira ja e uma formula ou bandeirolas a mais
   const z = pautaDe(b.p, b.s, b.m); if (!z) return;
-  const { l, q } = z, g = geo(l), r = b.ref, conv = p => ({ x: (p.x - r.x0) / r.S, y: (p.y - r.topo) / r.S }), d = P.ler(b.p, b.m), notas = []; let ocupado = 0;
+  const { l, q } = z, g = geo(l), r = b.ref, conv = p => ({ x: (p.x - r.x0) / r.S, y: (p.y - r.topo) / r.S }), d = P.ler(b.p, b.m), daqui = new Set(eventos(b.p, b.m, b.s, vi).evs.flatMap(e => e.els.map(n => n.getAttribute("id")))), notas = []; let ocupado = 0;
   for (const v of d.vozes.values()) for (const e of v.evs) if (!P.ehVaga(e)) for (const n of e.els) {
     const id = n.getAttribute("id"), w = g.notas.get(id); if (!w || +texto(n, "staff", 1) !== b.s) continue;
     const X = x => (x - q.x0) / q.S, Y = y => (y - q.topo) / q.S;
-    notas.push({ id, x: X(w.x), y: Y(w.y), x0: X(w.x0), x1: X(w.x1), pausa: w.pausa, tipo: texto(n, "type"), hasteX: w.hasteX === undefined ? undefined : X(w.hasteX), hasteY: w.hasteY === undefined ? undefined : Y(w.hasteY) });
+    notas.push({ id, outra: !daqui.has(id), x: X(w.x), y: Y(w.y), x0: X(w.x0), x1: X(w.x1), pausa: w.pausa, tipo: texto(n, "type"), hasteX: w.hasteX === undefined ? undefined : X(w.hasteX), hasteY: w.hasteY === undefined ? undefined : Y(w.hasteY) });
   }
   for (const e of eventos(b.p, b.m, b.s, vi).evs) if (!P.ehVaga(e)) ocupado += e.dur;
   // crescendo e diminuendo valem em qualquer lugar, tambem em compasso vazio ou passando de compasso
   const crus = b.ts.map(t => { const c = t.map(conv), e = Leitor.endireitar(c); return [t, e, Leitor.grampos([c]).r.length ? c : e, c]; }), crua = new Map(crus.map(c => [c[3], c[1]])), acharF = l => { const f = b.semFormula ? null : Texto.formula(l.map(c => c[3]), { tratados: l.map(c => c[1]), nota: Math.min(99, ...notas.map(n => n.x)), larg: (r.x1 - r.x0) / r.S }); if (f) f.ts = f.ts.map(t => crua.get(t)); return f; };
   let fm = acharF(crus); if (fm?.duvida) fm = null; const daF = new Set(fm?.ts || []), cf = CifraCaneta.daTinta(b, crus); if (cf && fm?.ts.some(t => [...cf.usados].some(c => c[1] === t))) { fm = null; daF.clear(); } for (const c of cf?.usados || []) daF.add(c[1]);
-  const gp = Leitor.grampos(crus.filter(c => !daF.has(c[1])).map(c => c[2])), resto1 = crus.filter(c => !gp.usados.has(c[2])), bd = Leitor.bandeiras(resto1.filter(c => !daF.has(c[1])).map(c => c[1]), notas.filter(n => !n.pausa)), resto0 = resto1.filter(c => !bd.usados.has(c[1]) && !cf?.usados.has(c));
+  const gp = Leitor.grampos(crus.filter(c => !daF.has(c[1])).map(c => c[2])), resto1 = crus.filter(c => !gp.usados.has(c[2])), sp = Leitor.suplementares(resto1.map(c => c[1])), bd = Leitor.bandeiras(resto1.filter(c => !daF.has(c[1]) && !(sp.usadas.size && (sp.usadas.has(c[1]) || sp.encosta(Rede.caixa([c[1]]))))).map(c => c[1]), notas.filter(n => !n.pausa)), resto0 = resto1.filter(c => !bd.usados.has(c[1]) && !cf?.usados.has(c));
   // formula de compasso no comeco, e textos fora da pauta (Allegro, nota = 80, cresc...)
   fm = fm || acharF(resto0); if (fm && b.formula) fm = { ...fm, ...b.formula, duvida: false };
   if (soVer && cf && !fm && !bd.r.length && !gp.r.length && !resto0.length) return "calma";
   if (soVer && !fm && !bd.r.length) { // dinamica ou crescendo sozinhos tambem valem na hora, com um pouco mais de espera
+    if (Leitor.suplementares(resto0.map(c => c[1])).usadas.size) return false; // acorde ainda sem haste
     const s = Letras.separar(resto0.map(c => c[1])); return !s.resto.length && !s.duvidas.length && s.achadas.every(o => o.nota > .7) && s.achadas.length + gp.r.length > 0 ? "calma" : false; }
   if (soVer) return !gp.r.length && (fm && !fm.duvida && fm.nota > .7 ? fm.ts.length === resto0.length : !fm && bd.r.length > 0 && !resto0.length);
   if (fm?.duvida) { b.ruim = true; perguntarFormula(b, fm); return; }
-  const mf = fm?.proximo && b.m + 1 < P.total ? b.m + 1 : b.m, lidos = new Set([...(fm ? fm.ts : []), ...(cf ? [...cf.usados].map(c => c[1]) : [])]), textos = Texto.linhas(resto0.map(c => c[1]).filter(t => !lidos.has(t))).filter(o => o.bpm || !(w => w.achadas.length && !w.resto.length && !w.duvidas.length)(Letras.separar(o.ts))).filter(o => o.bpm || !LetraCaneta.soNotas(o.ts, []));
+  const mf = fm?.proximo && b.m + 1 < P.total ? b.m + 1 : b.m, lidos = new Set([...(fm ? fm.ts : []), ...(cf ? [...cf.usados].map(c => c[1]) : [])]), textos = Texto.linhas(resto0.map(c => c[1]).filter(t => !lidos.has(t))).filter(o => o.bpm || !(w => w.achadas.length && !w.resto.length && !w.duvidas.length)(Letras.separar(o.ts))).filter(o => o.bpm || !(LetraCaneta.soNotas(o.ts, []) || Leitor.suplementares(o.ts).usadas.size));
   for (const o of textos) for (const t of [...o.ts, ...(o.incerto || [])]) lidos.add(t); let resto = resto0.filter(c => !lidos.has(c[1])).map(c => c[0]); const len = fm && mf === b.m ? fm.b * 4 / fm.t : d.len / P.D;
   // o que nao era texto e esta alem da barra pertence ao compasso vizinho: vira tinta pendente de la
   const larg = (r.x1 - r.x0) / r.S, alem = resto.filter(t => { const k = Rede.caixa([t.map(conv)]); return k.x0 > larg + .3 && !(k.w > 3 && k.h < k.w * .5); });
