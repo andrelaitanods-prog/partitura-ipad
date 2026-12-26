@@ -495,7 +495,8 @@ function somArrasto() { const x = arrasto.id && P.achar(arrasto.id), h = x && P.
 function escolherBloco(p) {
   if (ativo?.ref) { // continua no mesmo compasso enquanto estiver perto dele
     const r = ativo.ref, S = r.S, dy = Math.max(0, r.topo - p.y, p.y - r.topo - 4 * S), a = alvo(p.x, p.y), outra = a && (a.q.p !== ativo.p || a.q.s !== ativo.s);
-    if (p.x > r.x0 - .6 * S && p.x < r.x1 + .5 * S && dy < (outra ? 4 : 9) * S) return;
+    const dentro = outra && p.y > a.oy + a.q.topo - .3 * S && p.y < a.oy + a.q.topo + 4.3 * S && !ativo.ts.some(t => { const k = Rede.caixa([t]); return Math.max(0, k.x0 - p.x, p.x - k.x1) < 1.5 * S && Math.max(0, k.y0 - p.y, p.y - k.y1) < 1.5 * S; }); // comecou dentro das linhas da outra pauta
+    if (!dentro && p.x > r.x0 - .6 * S && p.x < r.x1 + .5 * S && dy < (outra ? 4 : 9) * S) return;
     const lado = p.y < r.topo - .9 * S ? -1 : p.y > r.topo + 4.9 * S ? 1 : 0; // texto fora da pauta pode passar por cima da barra
     if (lado && !outra && dy < 9 * S && ativo.ts.some(t => { const k = Rede.caixa([t]); return (lado < 0 ? k.cy < r.topo - .3 * S : k.cy > r.topo + 4.3 * S) && p.x > k.x0 - S && p.x < k.x1 + 4 * S && Math.abs(p.y - k.cy) < 4 * S; })) return;
     entender(false, true);

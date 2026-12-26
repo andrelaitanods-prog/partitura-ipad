@@ -28,13 +28,18 @@ const LetraCaneta = (() => {
   const reto = t => { let c = 0; for (let i = 1; i < t.length; i++) c += Math.hypot(t[i].x - t[i - 1].x, t[i].y - t[i - 1].y); return c < 1.25 * Math.hypot(t.at(-1).x - t[0].x, t.at(-1).y - t[0].y); };
   const perto = (b, S, dx = 9) => { const B = Rede.caixa(ts); return b.x0 < B.x1 + dx * S && b.x1 > B.x0 - 4 * S && b.cy > B.y0 - 1.8 * S && b.cy < B.y1 + 1.8 * S; };
   const linhasDoVerso = (l, q) => alvosBorracha(["letra"]).filter(a => a.l === l && P.achar(a.id)?.p === q.p && P.achar(a.id)?.s === q.s);
+  /** O traco cai na pauta seguinte (a clave de fa do piano, o instrumento de baixo)? Entao e nota de la, e nao letra desta. */
+  function naDeBaixo(b, d) {
+    const a = alvo(b.cx, b.cy); if (!a || (a.l === d.l && a.q.p === d.q.p && a.q.s === d.q.s)) return false; const S = a.q.S, y = a.oy + a.q.topo; if (y < d.l.div.offsetTop + d.q.topo) return false;
+    if (b.cy > y - .8 * S || (b.h > 2 * S && b.y1 > y + 1.2 * S)) return true;
+    return b.y1 > y - 2.5 * S && blocos.some(k => k.p === a.q.p && k.s === a.q.s && k.m === a.q.m && k.ts.length); }
   /** Este traco do Lapis e letra de musica? Fica embaixo da pauta, onde ja ha notas, longe da tinta de notas. Na duvida entra; julga() decide depois. */
   function quer(t, mini) {
     const b = Rede.caixa([t]), d = dona(b); if (!d) return false; const S = d.q.S, y0 = d.l.div.offsetTop + d.q.topo + 4 * S;
-    if (ts.length && perto(b, S)) {
+    const baixo = naDeBaixo(b, d); if (ts.length && perto(b, S) && !(baixo && !ts.some(q => { const k = Rede.caixa([q]); return k.x0 < b.x1 + .8 * S && k.x1 > b.x0 - .8 * S; }))) {
       if (b.h > 2.2 * S && b.w < .9 * S && b.y0 < y0 - .1 * S) { const v = ts.filter(q => { const k = Rede.caixa([q]); return k.x0 < b.x1 + 1.2 * S && k.x1 > b.x0 - 1.2 * S; }); if (v.length && ts.length < 4) { ts = ts.filter(q => !v.includes(q)); devolve(v); agenda(); return false; } } // era uma nota grave: a haste entra na pauta
       ts.push(t); agenda(); return true; }
-    if (ts.length) converte(); if (!mini) { solta1 = true; ts = [t]; if (remenda()) return true; ts = []; } if (mini || b.y0 < y0 + .5 * S || b.cy > y0 + 10 * S || (b.w > 2.6 * S && reto(t))) return false;
+    if (ts.length) converte(); if (!mini) { solta1 = true; ts = [t]; if (remenda()) return true; ts = []; } if (baixo || mini || b.y0 < y0 + .5 * S || b.cy > y0 + 10 * S || (b.w > 2.6 * S && reto(t))) return false;
     if (blocos.some(k => k.ref && k.ts.some(q => { const c = Rede.caixa([q]); return Math.max(0, c.x0 - b.x1, b.x0 - c.x1) < 2.2 * S && Math.max(0, c.y0 - b.y1, b.y0 - c.y1) < 2.2 * S; }))) return false;
     if (!notasDa(d.l, d.q).some(n => Math.abs(n.x - b.cx) < 5 * S)) return false;
     solta1 = true; ts = [t]; prende(d, b); if (remenda()) return true; agenda(); return true; }

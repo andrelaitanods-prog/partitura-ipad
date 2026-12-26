@@ -5,7 +5,7 @@
 const Canto = (() => {
   const R = typeof Rede !== "undefined" ? Rede : require("./rede.js"), CH = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZáàâãéêíóôõúç", IX = new Map([...CH].map((c, i) => [c, i]));
   const SEM = { á: "a", à: "a", â: "a", ã: "a", é: "e", ê: "e", í: "i", ó: "o", ô: "o", õ: "o", ú: "u", ç: "c" }, COM = {}; for (const c in SEM) (COM[SEM[c]] ||= []).push(c);
-  const K = { beta: .6, eps: .004, lam: .9, oov: 5, silaba: [1.3, 2.2, 3.6], nivel: [.9, 2.6, 3.6], feixe: 150, cola: 5, colaP: .4, qb: 9, qe: 1.3, lim: .6, mem: .8 };
+  const K = { beta: .6, eps: .004, lam: .9, oov: 5, silaba: [1.3, 2.2, 3.6], nivel: [.9, 2.6, 3.6], raro: 5.3, semTraco: 3, feixe: 150, cola: 5, colaP: .4, qb: 9, qe: 1.3, lim: .6, mem: .8 };
   let W = null, redes = [], exemplos = [], raiz = null, raizS = null, minhas = [], dados = null;
 
   // ---------- silabas ----------
@@ -28,11 +28,17 @@ const Canto = (() => {
     const r = []; let i = 0; for (const c of [...cortes, n]) { r.push(p.slice(i, c)); i = c; } return r; }
 
   // ---------- arvores de palavras e silabas ----------
-  const no = () => ({ f: null, fim: null, c: 0 }), filho = (x, c) => (x.f ||= new Map()).get(c) || (x.f.set(c, no()), x.f.get(c));
+  // O dicionario grande (raras) entra na arvore aos poucos: cada no so abre os filhos quando o leitor chega nele.
+  let raras = []; class No { constructor() { this.g = null; this.fim = null; this.c = 0; this.lz = null; } get f() { if (this.lz) abre(this); return this.g; } set f(v) { this.g = v; } }
+  function abre(x) { const [a, b, d] = x.lz; x.lz = null; let i = a; if (raras[i]?.length === d) i++; const limite = (i, c) => { let lo = i, hi = b; while (lo < hi) { const m = (lo + hi) >> 1; if (raras[m][d] === c) lo = m + 1; else hi = m; } return lo; };
+    while (i < b) { const w = raras[i], j = limite(i, w[d]), y = filho(x, w[d]); y.id ||= ++conta; y.lz = [i, j, d + 1]; if (w.length === d + 1 && y.fim === null) { y.fim = w.replace(/-/g, ""); y.c = K.raro; if (/[aeiou]$/.test(w)) { const s = filho(y, "s"); s.id ||= ++conta; if (s.fim === null) { s.fim = y.fim + "s"; s.c = K.raro + .3; } } } i = j; } }
+  const no = () => new No(), filho = (x, c) => (x.f ||= new Map()).get(c) || (x.f.set(c, no()), x.f.get(c));
   let conta = 0; const desce = (r, s) => { let x = r; for (const c of s) x = filho(x, c); x.id ||= ++conta; return x; };
   function poePalavra(w, custo) { const l = silabas(w.toLowerCase()).join("-"), x = desce(raiz, l); if (!x.fim || custo < x.c) { x.fim = w; x.c = custo; } }
   function montar() { if (raiz || !dados) return; raiz = no(); raizS = no(); dados[0].forEach((t, k) => t.split(" ").forEach(w => w && poePalavra(w, K.nivel[k]))); dados[1].forEach((t, k) => t.split(" ").forEach(s => { if (!s) return; const x = desce(raizS, s); x.fim = s; x.c = K.silaba[k]; }));
-    minhas.forEach(w => poePalavra(w, .4)); const marca = x => { x.id ||= ++conta; x.f?.forEach(marca); }; marca(raiz); marca(raizS); }
+    minhas.forEach(w => poePalavra(w, .4)); const marca = x => { x.id ||= ++conta; x.g?.forEach(marca); }; marca(raiz); marca(raizS); if (raras.length) raiz.lz = [0, raras.length, 0]; }
+  /** Dicionario grande: palavras com hifens entre as silabas, em ordem; cada uma comeca com quantas letras repete da anterior (em base 36). */
+  const dicionario = s => { let a = ""; raras = s.split(" ").map(w => a = a.slice(0, parseInt(w[0], 36)) + w.slice(1)); raiz = null; };
   const palavras = (p, s) => { dados = [p, s]; raiz = null; };
 
   // ---------- letras ----------
@@ -109,7 +115,7 @@ const Canto = (() => {
           if (fimP) fins.push({ s: h.s - K.lam * h.x.c - (f.h ? 4 : 0), u: { ...u(f.h ? "-" : " "), fim: h.z ? null : h.x.fim } }); if (traco) fins.push({ s: h.s - (h.z ? K.lam * h.x.c : 1.2) - (f.h ? 0 : 1.4), u: u("-") }); continue; }
         if (livre || !cruza) continue; const forca = f.h || f.u || f.v, cq = forca ? 0 : quebra(g);
         if (fimP) inicio(i, { s: h.s - K.lam * h.x.c - cq - (f.h ? 4 : 0), t: "", a: i, u: { ...u(f.u ? "‿" : " "), fim: h.z ? null : h.x.fim }, l: null, nl: h.nl });
-        if (traco && !f.u && !f.v) { const c = (h.z ? K.lam * h.x.c : 0), b = { t: "", a: i, l: null, nl: h.nl, x: traco, z: h.z }; poe(i, { ...b, s: h.s - c - cq - (f.h ? 0 : .5), u: u("-") }); if (!f.h && g < .6) poe(i, { ...b, s: h.s - c - junto(g) - (h.z ? K.cola : K.colaP), u: u("") }); } }
+        if (traco && !f.u && !f.v) { const c = (h.z ? K.lam * h.x.c : 0), b = { t: "", a: i, l: null, nl: h.nl, x: traco, z: h.z }; poe(i, { ...b, s: h.s - c - cq - (f.h ? 0 : q.hifens > 0 && g > .5 ? K.semTraco : .5), u: u("-") }); if (!f.h && g < .6) poe(i, { ...b, s: h.s - c - junto(g) - (h.z ? K.cola : K.colaP), u: u("") }); } }
       if (i === ate) break;
       let C = [...B[i].values()].filter(h => h.a === i || !(f.h || f.u || f.v)); C.sort((a, b) => b.s - a.s); if (C.length > K.feixe) C = C.slice(0, K.feixe);
       for (let j = i + 1; j <= Math.min(ate, i + 7); j++) { if (j > i + 1) { const w = q.F[j - 1]; if (w.h || w.u || w.v || q.vao[j - 1] > 1.1) break; } const e = letra(q, i, j); if (!e) break; let dentro = 0; for (let k = i + 1; k < j; k++) dentro += junto(q.vao[k]) * .5;
@@ -129,13 +135,13 @@ const Canto = (() => {
       o.delete(x.t); x.outras = [...o].sort((a, b) => b[1] - a[1]).slice(0, 7).map(e => e[0]); const rasa = w => [...w.toLowerCase()].map(c => SEM[c] || c).join(""), rival = Math.max(-9, ...[...o].filter(e => rasa(e[0]) !== rasa(x.t)).map(e => e[1])); x.duvida = x.nota < .3 || rival > -.7; }
     return r; }
   /** A primeira letra e maiuscula? Pelas formas diferentes ou, nas iguais, pelo tamanho. */
-  function grande(q, x) { const l = x._.ls[0], p = letra(q, l.i, l.j).p, c = SEM[l.c] || l.c, m = IX.get(c); if (m === undefined || m > 25) return false; const h = i => { const P = q.P.slice(i.i, i.j).filter(p => !p.marca || p.b.y1 > q.topo); return P.length ? Math.max(...P.map(p => p.b.y1)) - Math.min(...P.map(p => p.b.y0)) : 0; }, baixas = x._.ls.slice(1).filter(l => /[aceimnorsuvxz]/.test(SEM[l.c] || l.c)).map(h);
+  function grande(q, x) { const l = x._.ls[0], p = letra(q, l.i, l.j).p, c = SEM[l.c] || l.c, m = IX.get(c); if (m === undefined || m > 25 || (c === "l" && l.i)) return false; const h = i => { const P = q.P.slice(i.i, i.j).filter(p => !p.marca || p.b.y1 > q.topo); return P.length ? Math.max(...P.map(p => p.b.y1)) - Math.min(...P.map(p => p.b.y0)) : 0; }, baixas = x._.ls.slice(1).filter(l => /[aceimnorsuvxz]/.test(SEM[l.c] || l.c)).map(h);
     if (/[abdefghilmnqrt]/.test(c)) return p[m + 26] > 3 * p[m] && p[m + 26] > .4 && (!baixas.length || /[bdfhlt]/.test(c) || h(l) > 1.25 * med(baixas)); return baixas.length > 0 && h(l) > (l.i ? 2.4 : 1.6) * med(baixas) && p[m + 26] > .15; }
   /** Reparte a tinta de uma silaba pelas letras de um texto conhecido (para aprender com a correcao). */
   function alinhar(ts, txt) { if (!W) return []; const q = preparar(ts); if (!q) return []; q.F.forEach(f => { f.h = f.u = false; f.v = ""; }); const t = txt.toLowerCase().replace(/[^a-záàâãéêíóôõúç]/g, ""); if (!t) return []; montar(); const x = no(), y = desce(x, t); y.fim = t; let k = 1e7; const m = n => { n.id ||= ++k; n.f?.forEach(m); }; m(x); const f = buscar(q, { fixo: x })[0]; return f ? letrasDe(f.u).map((l, i) => ({ c: i === 0 && txt[0] !== txt[0].toLowerCase() && !SEM[l.c] ? l.c.toUpperCase() : l.c, ts: junta(q.P.slice(l.i, l.j)) })) : []; }
   /** lista: correcoes da pessoa, {c: "letra:a", ts}; palavras: as que ela ja escreveu a mao. */
   function ensinar(l, pal = []) { exemplos = []; if (W) for (const { c, ts } of l) { if (!c.startsWith("letra:")) continue; const i = IX.get(c.slice(6)); if (i === undefined) continue; const { v } = R.votar(W, R.medidas(norma(ts))); exemplos.push({ c: i, v, n: Math.hypot(...v) || 1 }); } if (pal.join() !== minhas.join()) { minhas = [...pal]; raiz = null; } }
-  const conhece = w => { montar(); let x = raiz; for (const c of silabas(w.toLowerCase()).join("-")) { x = x.f?.get(c); if (!x) return false; } return x.fim !== null; };
-  return { K, CH, alisa, silabas, conhece, palavras, carregar: p => { redes.push(R.montar(p)); W = redes[0]; }, ler, alinhar, ensinar, preparar, refaz: () => { raiz = null; } };
+  const conhece = w => { montar(); let x = raiz; for (const c of silabas(w.toLowerCase()).join("-")) { x = x.f?.get(c); if (!x) return false; } return x.fim !== null && x.c < K.raro; };
+  return { K, CH, alisa, silabas, conhece, palavras, dicionario, carregar: p => { redes.push(R.montar(p)); W = redes[0]; }, ler, alinhar, ensinar, preparar, refaz: () => { raiz = null; } };
 })();
 if (typeof module !== "undefined") module.exports = Canto; if (typeof window !== "undefined") window.Canto = Canto;
