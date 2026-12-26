@@ -1,5 +1,5 @@
 /* Instalar na tela de inicio e atualizar sozinho. Usa o que app.js e gestos.js ja definiram. */
-const VERSAO = "307b1797ce", instalado = matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
+const VERSAO = "11e3f97c31", instalado = matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
 const ehApple = /iPad|iPhone/.test(navigator.userAgent) || (/Mac/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
 let registro = null, novaPronta = false, ultToque = 0, convite = null;
 

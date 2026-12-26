@@ -11,22 +11,22 @@ const pergunta = (titulo, campos, fn) => { janela(`<h2>${titulo}</h2>${campos.ma
 
 /* ---- campo pequeno junto da nota (Ctrl+E, letra, cifra...). O Pencil tambem escreve nele pelo Scribble do iPad. ---- */
 const campoEl = $("#campo"); let campo = null;
-function abrirCampo(id, { nome, valor = "", abaixo = true, atalhos = [], aceita, digita }) {
+function abrirCampo(id, { nome, valor = "", abaixo = true, atalhos = [], aceita, digita, insere }) {
   campo = null; const g = folha.querySelector("#" + CSS.escape(id)); g?.scrollIntoView?.({ block: "nearest", inline: "nearest" }); const r = g?.getBoundingClientRect() || { left: 200, top: 200, bottom: 220 };
-  campoEl.innerHTML = `<small>${nome}</small><input type="text" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" enterkeyhint="done">${atalhos.length ? `<div>${atalhos.map(a => `<button>${a}</button>`).join("")}</div>` : ""}`; campoEl.hidden = false;
+  campoEl.innerHTML = `<small>${nome}</small><input type="text" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" enterkeyhint="done">${atalhos.length ? `<div>${atalhos.map(a => `<button>${a}</button>`).join("")}</div>` : ""}`; campoEl.hidden = false; if (insere) campoEl.insertAdjacentHTML("beforeend", `<div><button data-ins="${insere}">Unir sílabas ${insere}</button></div>`);
   const i = campoEl.querySelector("input"); i.value = valor; campo = { id, aceita, digita, i }; const w = campoEl.offsetWidth, h = campoEl.offsetHeight; campoEl.style.left = Math.max(6, Math.min(innerWidth - w - 6, r.left - 20)) + "px"; campoEl.style.top = Math.max(60, Math.min(innerHeight - h - 6, abaixo ? r.bottom + 46 : r.top - h - 46)) + "px"; i.focus(); i.select();
 }
 function fecharCampo(aceitar) { const c = campo; campo = null; campoEl.hidden = true; if (c && aceitar) c.aceita(c.i.value.trim(), c.id); marcar(); }
 campoEl.addEventListener("keydown", e => { e.stopPropagation(); if (e.key === "Enter") { e.preventDefault(); fecharCampo(true); } else if (e.key === "Escape") fecharCampo(false); });
 campoEl.addEventListener("input", () => campo?.digita?.(campo.i.value, campo));
-campoEl.addEventListener("click", e => { const b = e.target.closest("button"); if (b && campo) { campo.i.value = b.textContent; fecharCampo(true); } });
+campoEl.addEventListener("click", e => { const b = e.target.closest("button"); if (b?.dataset.ins && campo) { campo.i.setRangeText(b.dataset.ins, campo.i.selectionStart, campo.i.selectionEnd, "end"); campo.i.focus(); return; } if (b && campo) { campo.i.value = b.textContent; fecharCampo(true); } });
 document.addEventListener("pointerdown", e => { if (campo && !campoEl.contains(e.target)) fecharCampo(true); }, true);
 
 const DINAMICAS = ["ppp", "pp", "p", "mp", "mf", "f", "ff", "fff", "fp", "sf", "sfz", "fz"], DIN_XML = new Set(["pppppp", "ppppp", "pppp", ...DINAMICAS, "ffff", "fffff", "ffffff", "pf", "sff", "sffz", "sfp", "sfpp", "rfz", "rf", "n"]);
 const expressao = naNota(id => abrirCampo(id, { nome: "Expressão", atalhos: [...DINAMICAS, "cresc.", "dim.", "dolce"], aceita: (t, id) => { if (!t) return; const [a, ...r] = t.split(/\s+/); mudou(() => P.editar(() => { if (DIN_XML.has(a.toLowerCase()) && (a === a.toLowerCase() || r.length === 0)) { P.dinamica(id, a.toLowerCase()); if (r.length) P.textoLivre(id, r.join(" "), false); } else P.textoLivre(id, t, false); })); } }));
 const textoCampo = (nome, acima, fn) => naNota(id => abrirCampo(id, { nome, abaixo: !acima, aceita: (t, id) => { if (t) mudou(() => fn(id, t)); } }));
 function letraMusica(verso) { return naNota(id => {
-  let meio = false; const abre = id => { sel = [id]; marcar(); abrirCampo(id, { nome: "Letra" + (verso > 1 ? ", " + verso + "º verso" : "") + ": espaço ou hífen vai à próxima nota", valor: P.letra(id, verso), aceita: (t, id) => { if (t !== P.letra(id, verso)) mudou(() => P.porLetra(id, verso, t, meio ? "end" : "single")); }, digita }); };
+  let meio = false; const abre = id => { sel = [id]; marcar(); abrirCampo(id, { nome: "Letra" + (verso > 1 ? ", " + verso + "º verso" : "") + ": espaço ou hífen vai à próxima nota", valor: P.letra(id, verso), insere: "‿", aceita: (t, id) => { if (t === P.letra(id, verso)) return; const era = LetraCaneta.fala(id, verso), k = P.tipoLetra(id, verso), an = meio || k?.antes; mudou(() => P.porLetra(id, verso, t, k?.depois ? (an ? "middle" : "begin") : an ? "end" : "single")); LetraCaneta.corrigiu(id, verso, era, t); }, digita }); };
   const digita = (v, c) => { if (!/[ \-_]/.test(v)) return; let id = c.id, resto = v; const passos = []; // aceita tambem um verso inteiro colado
     for (let r; (r = /^([^ \-_]*)([ \-_])(.*)$/s.exec(resto));) { const [, s, sep, z] = r; if (sep === "_" && !s) passos.push([id, "_", "single"]); else if (!s) { resto = z; continue; } else { passos.push([id, s, sep === "-" ? (meio ? "middle" : "begin") : meio ? "end" : "single"]); meio = sep === "-"; } resto = z; const n = P.seguinte(id); if (!n) { id = null; break; } id = n; }
     if (!passos.length) { c.i.value = resto; return; } mudou(() => P.editar(() => passos.forEach(p => P.porLetra(p[0], verso, p[1], p[2])))); if (!id) { campo = null; campoEl.hidden = true; return avisar("A letra chegou à última nota."); } abre(id); if (resto) { campo.i.value = resto; campo.i.setSelectionRange(resto.length, resto.length); } };

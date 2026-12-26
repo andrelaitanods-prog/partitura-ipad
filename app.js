@@ -335,7 +335,7 @@ addEventListener("keydown", e => {
   if (dig && !e.shiftKey) return faz(() => apertar(dig));
   if (["/", "*", "-"].includes(k)) return faz(() => apertar(k)); if (k === "." || k === "," || e.code === "NumpadDecimal") return faz(() => apertar("."));
   if (k === "Enter" || k === "+") return faz(() => apertar(k));
-  const m = { ArrowUp: () => moverSel(1), ArrowDown: () => moverSel(-1), ArrowLeft: () => andar(-1), ArrowRight: () => andar(1), Escape: () => { if (selB || colando || carimbo || ferr === "laco") desmarcar(); else if (ferr === "livre") ferramenta("lapis"); else sair(); }, Delete: () => ACOES_BARRA.apagar(), Backspace: () => ACOES_BARRA.apagar(), l: () => { ferr = ferr === "laco" ? "lapis" : "laco"; marcar(); }, " ": tocar,
+  const m = { ArrowUp: () => moverSel(1), ArrowDown: () => moverSel(-1), ArrowLeft: () => andar(-1), ArrowRight: () => andar(1), Escape: () => { if (selB || colando || carimbo || ferr === "laco") desmarcar(); else if (ferr === "livre" || ferr === "letra") ferramenta("lapis"); else sair(); }, Delete: () => ACOES_BARRA.apagar(), Backspace: () => ACOES_BARRA.apagar(), l: () => { ferr = ferr === "laco" ? "lapis" : "laco"; marcar(); }, " ": tocar,
     n: () => { if (!cursor) return avisar("Toque no compasso onde quer começar."); entrada = !entrada; marcar(); }, r: repetir, s: ligar2, h: () => grampo(e.shiftKey ? "diminuendo" : "crescendo"), p: () => ferramenta("livre"), k: janelaInserir, t: janelaInserir, q: janelaInserir }[k.length === 1 ? l : k];
   if (m) faz(m);
 });
@@ -390,7 +390,7 @@ function pintar() {
   if (arrasto && !arrasto.sinal && !arrasto.alca) pintarArrasto();
   if (arrasto?.fio) { const s = arrasto.sinal, y = (s.y0 + s.y1) / 2, x = arrasto.parte === "fim" ? s.x0 : s.x1; ctx.strokeStyle = COR.sel; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(arrasto.fio.x, y); ctx.stroke(); }
   if (riscados?.p) { ctx.strokeStyle = "#8a4b4b"; ctx.lineWidth = 1.5; ctx.fillStyle = COR.papel + "aa"; ctx.beginPath(); ctx.arc(riscados.p.x, riscados.p.y, riscados.r, 0, 7); ctx.fill(); ctx.stroke(); }
-  Livre.pintarVivo(ctx);
+  Livre.pintarVivo(ctx); LetraCaneta.pinta(ctx);
 }
 const pautaDe = (p, s, m) => { const l = linhaDe(m), q = l && geo(l).pautas.find(x => x.m === m && x.p === p && x.s === s); return q && { l, q }; };
 const refDe = (l, q) => ({ x0: l.div.offsetLeft + q.x0, x1: l.div.offsetLeft + q.x1, topo: l.div.offsetTop + q.topo, S: q.S });
@@ -419,14 +419,14 @@ area.addEventListener("contextmenu", e => { e.preventDefault(); if (P && !e.targ
 area.addEventListener("pointerdown", e => {
   if (!P || e.target.closest("button,input") || e.button === 2) return; document.activeElement?.matches?.("#folha input,#titulo") && document.activeElement.blur(); fecharMenu();
   if (cfg.dedo && e.pointerType === "touch" && (idCaneta !== null || dedos.size)) { // segundo dedo: era pinca, nao escrita
-    if (idCaneta !== null && (atual || lacoPts || riscados || Livre.vivo)) { const p = atual?.at(-1) || lacoPts?.at(-1) || riscados?.p || Livre.vivo.p || Livre.vivo.pts.at(-1), o = folha.getBoundingClientRect(); folha.querySelectorAll(".saindo").forEach(g => g.classList.remove("saindo")); if (atual && ativo && !ativo.ts.length) { blocos = blocos.filter(b => b !== ativo); ativo = null; } const id = idCaneta; atual = lacoPts = riscados = null; Livre.larga(); idCaneta = null; dedoDesce({ pointerId: id, clientX: p.x * z + o.left, clientY: p.y * z + o.top, pointerType: "touch" }); }
+    if (idCaneta !== null && (atual || lacoPts || riscados || canetaExtra())) { const p = atual?.at(-1) || lacoPts?.at(-1) || riscados?.p || LetraCaneta.vivo?.at(-1) || Livre.vivo.p || Livre.vivo.pts.at(-1), o = folha.getBoundingClientRect(); folha.querySelectorAll(".saindo").forEach(g => g.classList.remove("saindo")); if (atual && ativo && !ativo.ts.length) { blocos = blocos.filter(b => b !== ativo); ativo = null; } const id = idCaneta; atual = lacoPts = riscados = null; Livre.larga(); LetraCaneta.larga(); idCaneta = null; dedoDesce({ pointerId: id, clientX: p.x * z + o.left, clientY: p.y * z + o.top, pointerType: "touch" }); }
     dedoDesce(e); pintar(); return;
   }
   if (!ehCaneta(e)) { dedoDesce(e); return; }
   if (e.pointerType === "pen") { temCaneta = true; largarDedos(); }
   if (e.pointerType !== "touch") e.preventDefault();
   fecharOpcoes(); idCaneta = e.pointerId; cortado = false; try { area.setPointerCapture(e.pointerId); } catch { /* evento simulado */ }
-  if (ferr === "livre") { Livre.desce(ponto(e)); pintar(); return; }
+  if (ferr === "livre" || ferr === "letra") { (ferr === "letra" ? LetraCaneta : Livre).desce(ponto(e)); pintar(); return; }
   const p = ponto(e), h = alcaEm(e.clientX, e.clientY); if (h) { arrasto = { alca: h }; return; }
   if (ferr === "borracha") { riscados = { alvos: alvosBorracha(), sai: new Set(), p, ini: p, r: Math.max(8 / z, Math.min(.6 * 18 * cfg.escala / 100, 16 / z)) }; apagarEm(p); return; }
   const n = sel.length && !tintaAberta() && notaEm(p.x, p.y, .9, .7); if (n && sel.includes(n)) { arrasto = { y: p.y, S: alvo(p.x, p.y).q.S, d: 0, id: n, ini: p, laco: ferr === "laco" && caixaDoLaco() }; return; } // arrastar o que esta escolhido
@@ -502,25 +502,27 @@ area.addEventListener("pointermove", e => {
   if (e.pointerId !== idCaneta) return dedoMove(e);
   if (e.pointerType === "pen") ultCaneta = performance.now(); if (arrasto) { if (arrasto.alca) esticar(e.clientX, e.clientY); else arrastar(ponto(e)); return; }
   const c = e.getCoalescedEvents?.() || [];
-  for (const x of c.length ? c : [e]) { const p = ponto(x); if (Livre.vivo) Livre.anda(p); else if (riscados) apagarEm(p); else { const l = atual || lacoPts, u = l?.at(-1); if (l && Math.hypot(p.x - u.x, p.y - u.y) > .5 / z) l.push(p); if (atual?.pega) { const g = atual.pega, dx = Math.abs(p.x - g.ini.x), dy = Math.abs(p.y - g.ini.y); if (g.id && dy > .5 * g.S && dy > 1.8 * dx) comecarArrasto(); else if (Math.max(dx, dy) > (g.id ? .75 : .35) * g.S) { if (g.id || g.parte) atual.pega = null; else comecarArrasto(); } } } }
+  for (const x of c.length ? c : [e]) { const p = ponto(x); if (canetaExtra()) canetaExtra().anda(p); else if (riscados) apagarEm(p); else { const l = atual || lacoPts, u = l?.at(-1); if (l && Math.hypot(p.x - u.x, p.y - u.y) > .5 / z) l.push(p); if (atual?.pega) { const g = atual.pega, dx = Math.abs(p.x - g.ini.x), dy = Math.abs(p.y - g.ini.y); if (g.id && dy > .5 * g.S && dy > 1.8 * dx) comecarArrasto(); else if (Math.max(dx, dy) > (g.id ? .75 : .35) * g.S) { if (g.id || g.parte) atual.pega = null; else comecarArrasto(); } } } }
   pintar();
 });
 const soltar = e => {
   if (e.pointerId !== idCaneta) return dedoSobe(e);
-  if (e.type === "pointercancel" && (atual || Livre.vivo?.pts) && canetaToque) { cortado = true; return; } // o Safari largou o ponteiro, mas o Pencil segue na tela: continua pelos eventos de toque
+  if (e.type === "pointercancel" && (atual || Livre.vivo?.pts || LetraCaneta.vivo) && canetaToque) { cortado = true; return; } // o Safari largou o ponteiro, mas o Pencil segue na tela: continua pelos eventos de toque
   fimTraco(e.pointerType);
 };
 /** Dois toques rapidos com a ponta do Pencil, no mesmo lugar: troca entre lapis e borracha. */
-const ferramenta = f => { if (f !== "laco" || ferr !== "laco") { soltarLaco(); colando = false; } ferr = f === "livre" && ferr === "livre" ? "lapis" : f; if (P) { if (ferr === "laco" || ferr === "livre") entender(false); if (ferr === "livre") { sel = []; selB = null; entrada = false; } marcar(); } Livre.barra(); };
+const canetaExtra = () => Livre.vivo ? Livre : LetraCaneta.vivo ? LetraCaneta : null; // caneta que nao escreve notas
+let voltaLapis = "lapis";
+const ferramenta = f => { if (ferr === "letra" && f !== "letra") LetraCaneta.converte(); if (f === "borracha") voltaLapis = ferr === "letra" ? "letra" : "lapis"; if (f !== "laco" || ferr !== "laco") { soltarLaco(); colando = false; } ferr = (f === "livre" || f === "letra") && ferr === f ? "lapis" : f; if (P) { if (ferr === "laco" || ferr === "livre" || ferr === "letra") entender(false); if (ferr === "livre" || ferr === "letra") { sel = []; selB = null; entrada = false; } marcar(); } Livre.barra(); LetraCaneta.barra(); pintar(); };
 let ultPonta = null;
 function toqueDuplo(p, t) {
   const S = 18 * cfg.escala / 100, u = ultPonta, agora = performance.now(); ultPonta = { x: p.x, y: p.y, q: agora, t }; if (!u || agora - u.q > 420 || Math.hypot(u.x - p.x, u.y - p.y) > Math.max(.7 * S, 9 / z)) return false;
   ultPonta = null; for (const b of blocos) b.ts = b.ts.filter(x => x !== u.t); blocos = blocos.filter(b => b.ts.length); if (!blocos.includes(ativo)) ativo = null; fecharOpcoes(); sel = [];
-  ferramenta(ferr === "borracha" ? "lapis" : "borracha"); avisar(ferr === "borracha" ? "Borracha. Dois toques voltam ao lápis." : "Lápis.", 1500); pintar(); botaoPronto(); return true;
+  ferramenta(ferr === "borracha" ? voltaLapis : "borracha"); avisar(ferr === "borracha" ? "Borracha. Dois toques voltam ao lápis." : ferr === "letra" ? "Letra." : "Lápis.", 1500); pintar(); botaoPronto(); return true;
 }
 function fimTraco(tipo) {
   idCaneta = null; cortado = false; if (tipo !== "mouse") ultCaneta = performance.now();
-  if (Livre.vivo) { Livre.sobe(tipo); pintar(); return; }
+  if (canetaExtra()) { canetaExtra().sobe(tipo); pintar(); return; }
   if (tipo === "touch" && atual && ferr === "lapis" && !carimbo && atual.every(q => Math.hypot(q.x - atual[0].x, q.y - atual[0].y) < 6 / z) && !blocos.some(b => b.ts.length)) { const p = atual[0], o = folha.getBoundingClientRect(); if (dedoNoSinal({ x: o.left + p.x * z, y: o.top + p.y * z }, p, 3)) { atual = null; ativo = null; blocos = []; pintar(); return; } } // escrevendo com o dedo: tocar num sinal abre a edicao dele
   if (atual?.pega?.id) { const g = atual.pega, p = atual.at(-1), dy = Math.abs(p.y - g.ini.y); if (dy > .3 * g.S && dy > 1.5 * Math.abs(p.x - g.ini.x)) comecarArrasto(); } // um grau so: movimento curto
   if (arrasto) { const a = arrasto; arrasto = null; if (a.alca) { marcar(); return; } if (a.sinal) { a.sinal.g.classList.remove("sel"); if (Math.hypot(a.dx || 0, a.dy || 0) > .5 * a.S) soltarSinal(a); if (a.sinal.g.isConnected) a.sinal.g.removeAttribute("transform"); pintar(); return; } esconderSuplementares(true); if (a.levar) { semArrasto(); colarEm({ x: a.laco.prim + a.levar.x - a.ini.x, y: a.levar.y }); pintar(); return; } if (a.laco && !a.d) { pintar(); const n = notaEm(a.ini.x, a.ini.y, .9, .7); if (n) abrirOpcoes(n); return; } if (a.d) { mudou(() => P.mover(sel, a.d)); const x = P.achar(a.id); if (x) bip(P.altura(x.n), x.p, x.m); marcar(); } else abrirOpcoes(a.id); return; }
@@ -542,7 +544,7 @@ function fimTraco(tipo) {
 area.addEventListener("pointerup", soltar); area.addEventListener("pointercancel", soltar);
 let canetaToque = false; const stylus = e => [...e.changedTouches].find(t => t.touchType === "stylus");
 area.addEventListener("touchstart", e => { if (stylus(e)) canetaToque = true; }, { passive: true });
-area.addEventListener("touchmove", e => { const t = cortado && (atual || Livre.vivo) && stylus(e); if (t) { const p = ponto({ clientX: t.clientX, clientY: t.clientY, pressure: t.force, timeStamp: e.timeStamp }); if (atual) atual.push(p); else Livre.anda(p); pintar(); } }, { passive: true });
+area.addEventListener("touchmove", e => { const t = cortado && (atual || canetaExtra()) && stylus(e); if (t) { const p = ponto({ clientX: t.clientX, clientY: t.clientY, pressure: t.force, timeStamp: e.timeStamp }); if (atual) atual.push(p); else canetaExtra().anda(p); pintar(); } }, { passive: true });
 for (const n of ["touchend", "touchcancel"]) area.addEventListener(n, e => { if (!stylus(e)) return; canetaToque = false; if (cortado) { diario.push({ corte: n }); fimTraco("pen"); } }, { passive: true });
 area.addEventListener("scroll", pintar, { passive: true });
 function notaEm(x, y, rx, ry) {
@@ -741,7 +743,7 @@ function lembrarExemplo(c, ts, conf) {
 }
 function guardarExemplo(c, ts) {
   lembrarExemplo(c, ts);
-  salvarCfg(); (Rede.ensinar(cfg.meus), Letras.ensinar(cfg.meus));
+  salvarCfg(); (Rede.ensinar(cfg.meus), Letras.ensinar(cfg.meus), typeof LetraCaneta !== "undefined" && LetraCaneta.aprendeTudo());
 }
 let diario = []; try { diario = JSON.parse(localStorage.getItem("partitura-diario") || "[]"); } catch { /* vazio */ }
 function salvarDiario() { while (diario.length > 250) diario.shift(); try { localStorage.setItem("partitura-diario", JSON.stringify(diario)); } catch { diario = diario.slice(-60); } }
@@ -759,6 +761,7 @@ function alvosBorracha(so) {
     l.div.querySelectorAll("g.flag").forEach(g => { const n = g.closest("g.note") || g.closest("g.chord")?.querySelector("g.note"); if (n) cx(g, { t: "haste", ids: [n.id], grupo: n }); });
     l.div.querySelectorAll("g.beam > polygon").forEach(g => { const c = g.getBoundingClientRect(), x0 = (c.left - o.left) / z, x1 = (c.right - o.left) / z, dx = l.div.offsetLeft, S = geo(l).pautas[0].S, ids = [...geo(l).notas].filter(([id, n]) => n.hasteX !== undefined && n.hasteX + dx > x0 - .3 * S && n.hasteX + dx < x1 + .3 * S && g.parentNode.querySelector("#" + id)).map(a => a[0]); if (!ids.length) return;
       const m = matriz(g), q = [...g.points].map(p => DOMPoint.fromPoint(p).matrixTransform(m)).map(p => ({ x: (p.x - o.left) / z, y: (p.y - o.top) / z })).sort((a, b) => a.x - b.x), a = { x: q[0].x, y: (q[0].y + q[1].y) / 2 }, b = { x: q[2].x, y: (q[2].y + q[3].y) / 2 }; cx(g, { t: "haste", ids, grupo: g.parentNode, pts: Array.from({ length: 40 }, (_, i) => ({ x: a.x + (b.x - a.x) * i / 39, y: a.y + (b.y - a.y) * i / 39 })) }); });
+    l.div.querySelectorAll("g.verse").forEach(g => { const n = g.closest("g.note") || g.closest("g.chord")?.querySelector("g.note"); if (n) cx(g, { t: "letra", id: n.id, sozinha: true, verso: P.versoNo(n.id, [...g.parentNode.children].filter(x => x.classList.contains("verse")).indexOf(g)) }); });
     l.div.querySelectorAll("g.fermata").forEach(g => cx(g, { t: "fermata" })); l.div.querySelectorAll("g.dynam").forEach(g => cx(g, { t: "dynamics" })); l.div.querySelectorAll("g.hairpin").forEach(g => cx(g, { t: "wedge" })); l.div.querySelectorAll("g.dir,g.tempo").forEach(g => cx(g, { t: "words" }));
     l.div.querySelectorAll("g.slur,g.tie").forEach(g => { const p = g.querySelector("path"); if (!p) return; const n = p.getTotalLength(), m = matriz(p), pts = Array.from({ length: 40 }, (_, i) => { const q = DOMPoint.fromPoint(p.getPointAtLength(n * i / 39)).matrixTransform(m); return { x: (q.x - o.left) / z, y: (q.y - o.top) / z }; }); cx(g, { t: g.classList.contains("tie") ? "tie" : "slur", pts }); });
   }
@@ -782,6 +785,7 @@ function fimBorracha(r) {
       else if (a.t === "haste") P.passo(a.ids, -1);
       else if (a.t === "quialtera") P.desfazerQuialtera(a.id);
       else if (a.t === "artic") P.limparArtic([a.id]);
+      else if (a.t === "letra") P.porLetra(a.id, a.verso, "");
       else if (a.t === "pontos") { const v = P.valorDe(a.id); if (v?.pontos) esperta(a.id, { tipo: v.tipo, pontos: 0 }); }
       else if (notas.length && ["slur", "tie"].includes(a.t)) continue;
       else apagarSinal(a);
@@ -971,14 +975,14 @@ function janelaInserir() {
 function janelaAjuda() {
   janela(`<h2>Como usar</h2><h3>Pencil</h3><ul><li><b>Escreva o compasso inteiro.</b> A pauta fica verde. Ela vira nota quando você escreve em outro compasso, toca fora com o Pencil ou toca em <b>Pronto</b>. Pode apoiar a mão.</li><li><b>Pauta laranja:</b> os tempos passaram do tamanho. Corrija a tinta e toque em Pronto.</li><li><b>Nota laranja:</b> fiquei em dúvida. Toque nela e escolha a certa.</li><li><b>Quiálteras:</b> junte as notas com a barra; se precisar, escreva um 3 em cima.</li><li><b>Fórmula de compasso:</b> escreva um número sobre o outro no começo do compasso (3/4, 6/8…).</li><li><b>Andamento e textos:</b> escreva Allegro, ♩ = 80, dolce, rit… fora da pauta.</li><li><b>Borracha rápida:</b> dois toques com a ponta do Pencil no mesmo lugar; mais dois voltam ao lápis.</li><li><b>Dinâmicas:</b> escreva p, pp, mp, mf, f, ff, sf, sfz… abaixo ou acima da pauta, fora das linhas.</li><li><b>Crescendo e diminuendo:</b> desenhe abaixo da pauta.</li><li><b>Arrastar:</b> ponha a ponta na cabeça da nota e puxe para cima ou para baixo: a nota passa por cada linha e espaço, com o nome e o som. Dinâmicas, textos e crescendos também andam; segure a ponta de um crescendo para esticá-lo.</li><li><b>Mais um traço na haste</b> muda colcheia em semicolcheia; a borracha na barra faz o contrário.</li><li><b>O compasso se acerta:</b> se você põe um ponto numa mínima, a mínima seguinte vira semínima. Tirar o ponto desfaz.</li></ul>
     <h3>Dedos</h3><ul><li><b>Um dedo</b> move a página; <b>dois dedos</b> aproximam e afastam.</li><li><b>Toque em qualquer coisa</b> para mudar: nota, dinâmica, texto, andamento, crescendo, ligadura, acidente, clave, armadura, fórmula, letra, cifra, título, autores e nome do instrumento.</li><li><b>Toque num compasso</b> para escolher; puxe as bolinhas azuis para pegar mais. Embaixo aparecem copiar, colar, transpor e o resto.</li><li><b>Toque e segure</b> no compasso, na barra de compasso, numa nota, acima ou abaixo da pauta: abre o menu daquele lugar.</li><li><b>Três dedos:</b> para a esquerda desfaz, para a direita refaz, juntar copia, abrir cola.</li><li><b>Três toques na clave</b> escolhem a pauta inteira; <b>dois toques</b> fora dela desmarcam.</li></ul>
-    <h3>Borracha e laço</h3><ul><li><b>Borracha:</b> toque ou passe sobre tinta, notas, acidentes, pontos, ligaduras, dinâmicas ou o número da quiáltera.</li><li><b>Laço:</b> circule o que quiser (notas, dinâmicas, ligaduras, textos) e toque onde quer colar, quantas vezes precisar. Ou puxe a seleção para o lado: ela é copiada no lugar onde você soltar.</li></ul><h3>Escrever juntos</h3><ul><li>Toque em <b>Juntos</b>, crie a sala e mande o convite. Todos precisam estar com o app aberto. No app instalado, digite o código em vez de abrir o link.</li></ul><h3>Aplicações</h3><ul><li><b>Formatar partitura</b> e <b>Formatar partes</b> arrumam tudo pelas regras de Gould, como no MuseScore. <b>Ler partitura</b> manda um PDF ou foto para o PC ler.</li><li><b>Meus plugins</b>: os seus plugins do MuseScore (Hindemith, Dubois, Cherubini…) abrem aqui e escrevem nesta partitura. Na primeira vez, toque em <b>Trazer plugins</b> e escolha <b>Meus plugins.json</b> na pasta “Partitura iPad” do Google Drive. <b>Ver partitura</b> esconde o plugin sem fechar; <b>Metade</b> mostra os dois juntos.</li></ul><h3>MuseSounds</h3><ul><li>Toque em <b>Enviar ao PC</b> e salve na pasta “Partitura iPad” do Drive. Com a ponte ligada, o PC cria ao lado um arquivo “MuseSounds.mp3”. Abra esse arquivo aqui, em Arquivo → Abrir arquivo: o botão <b>Tocar</b> passa a usar esse som até você mudar a partitura.</li></ul>
+    <h3>Letra da música</h3><ul><li>Toque em <b>Letra</b> e escreva embaixo das notas. Quando você para, o app lê e põe cada sílaba na sua nota.</li><li><b>Hífen</b> entre as sílabas da mesma palavra: co - ra - ção. Se a letra for maior que o espaço das notas, pode seguir escrevendo: vale a ordem.</li><li><b>Unir sílabas</b> de palavras diferentes na mesma nota: desenhe um <b>U</b> embaixo, entre as duas (que‿a). Ou toque na sílaba e escolha <b>Unir</b>.</li><li>Sílaba <b>sublinhada em laranja</b> é dúvida. Toque nela para escolher outra opção ou digitar: o app aprende a sua letra com cada correção.</li></ul><h3>Borracha e laço</h3><ul><li><b>Borracha:</b> toque ou passe sobre tinta, notas, acidentes, pontos, ligaduras, dinâmicas ou o número da quiáltera.</li><li><b>Laço:</b> circule o que quiser (notas, dinâmicas, ligaduras, textos) e toque onde quer colar, quantas vezes precisar. Ou puxe a seleção para o lado: ela é copiada no lugar onde você soltar.</li></ul><h3>Escrever juntos</h3><ul><li>Toque em <b>Juntos</b>, crie a sala e mande o convite. Todos precisam estar com o app aberto. No app instalado, digite o código em vez de abrir o link.</li></ul><h3>Aplicações</h3><ul><li><b>Formatar partitura</b> e <b>Formatar partes</b> arrumam tudo pelas regras de Gould, como no MuseScore. <b>Ler partitura</b> manda um PDF ou foto para o PC ler.</li><li><b>Meus plugins</b>: os seus plugins do MuseScore (Hindemith, Dubois, Cherubini…) abrem aqui e escrevem nesta partitura. Na primeira vez, toque em <b>Trazer plugins</b> e escolha <b>Meus plugins.json</b> na pasta “Partitura iPad” do Google Drive. <b>Ver partitura</b> esconde o plugin sem fechar; <b>Metade</b> mostra os dois juntos.</li></ul><h3>MuseSounds</h3><ul><li>Toque em <b>Enviar ao PC</b> e salve na pasta “Partitura iPad” do Drive. Com a ponte ligada, o PC cria ao lado um arquivo “MuseSounds.mp3”. Abra esse arquivo aqui, em Arquivo → Abrir arquivo: o botão <b>Tocar</b> passa a usar esse som até você mudar a partitura.</li></ul>
     <h3>Com o teclado</h3><ul><li><b>N</b> começa, <b>A–G</b> escreve. O <b>teclado numérico</b> é o keypad do Sibelius; os <b>números de cima</b> põem intervalos (Shift: para baixo). Sem teclado numérico, troque em Arquivo → Números de cima.</li><li><b>Shift + letra</b> soma ao acorde; <b>R</b> repete; <b>↑ ↓</b> mudam a altura e <b>Ctrl + ↑ ↓</b> a oitava.</li><li><b>S</b> ligadura, <b>H</b> crescendo, <b>Shift + H</b> diminuendo, <b>Ctrl + 3</b> tercina, <b>Ctrl + E</b> expressão, <b>Ctrl + L</b> letra, <b>Ctrl + K</b> cifra, <b>Ctrl + T</b> texto, <b>K</b> armadura, <b>Q</b> clave, <b>T</b> fórmula, <b>I</b> instrumentos, <b>W</b> partes, <b>X</b> haste.</li></ul><div class="fim"><button data-x="volta">Voltar</button></div>`, { volta: janelaInicio });
 }
 function janelaEnsinar() {
   const nomes = { quarter: "Semínima", half: "Mínima", eighth: "Colcheia (sozinha)", "16th": "Semicolcheia (sozinha)", aberta: "Semibreve", pausa4: "Pausa de semínima", pausa8: "Pausa de colcheia", pausa16: "Pausa de semicolcheia", pausaBloco: "Pausa de mínima ou semibreve", sustenido: "Sustenido", bemol: "Bemol", bequadro: "Bequadro", dobrado: "Dobrado sustenido", acento: "Acento", marcato: "Marcato", fermata: "Fermata", p: "Dinâmica: letra p", f: "Dinâmica: letra f", m: "Dinâmica: letra m", s: "Dinâmica: letra s", z: "Dinâmica: letra z", arcoCima: "Arco para cima", arcoBaixo: "Arco para baixo" };
   janela(`<h2>Ensinar minha letra</h2><p>Escolha o sinal, desenhe na pauta do seu jeito e guarde. Três ou quatro exemplos de cada já ajudam.</p><select id="es">${Object.entries(nomes).map(([k, n]) => `<option value="${k}">${n}</option>`).join("")}</select><p id="eq"></p><canvas id="quadro"></canvas>
     <div class="fim"><button data-x="esquecer">Esquecer este sinal</button><button data-x="limpar">Limpar</button><button data-x="volta">Voltar</button><button class="forte" data-x="guardar">Guardar exemplo</button></div>`, {
-    volta: janelaInicio, limpar: () => { ts = []; pinta(); }, esquecer: () => { cfg.meus = cfg.meus.filter(x => x.c !== $("#es").value); salvarCfg(); (Rede.ensinar(cfg.meus), Letras.ensinar(cfg.meus)); fim(); },
+    volta: janelaInicio, limpar: () => { ts = []; pinta(); }, esquecer: () => { cfg.meus = cfg.meus.filter(x => x.c !== $("#es").value); salvarCfg(); (Rede.ensinar(cfg.meus), Letras.ensinar(cfg.meus), typeof LetraCaneta !== "undefined" && LetraCaneta.aprendeTudo()); fim(); },
     guardar: () => { if (!ts.length) return; guardarExemplo($("#es").value, ts.map(t => t.map(p => ({ x: p.x / 18, y: (p.y - 74) / 18 })))); fim(); }
   });
   const q = $("#quadro"), c = q.getContext("2d"); let ts = [], t = null; q.width = q.clientWidth * 2; q.height = q.clientHeight * 2; c.scale(2, 2);
@@ -993,7 +997,7 @@ function janelaEnsinar() {
 function abrir(xml, r) {
   const nova = new Partitura(xml); pararToque();
   P = nova; reg = r || { id: String(Date.now()) }; visiveis = P.partes.map((_, i) => i); sel = []; entrada = false; vi = 0; cursor = { p: 0, s: 1, vi: 0, m: 0, t: 0 }; blocos = []; ativo = null; selB = null; carimbo = null; colando = false; if (clip) clip.onde = null; mudou.u = undefined; area.scrollTop = 0; escritas.clear(); ligaPend = null; fecharOpcoes(); Livre.mudou();
-  localStorage.setItem("partitura-ultima", reg.id); montar(); ajustarTela(); Livre.barra(); Grupo.abriu();
+  localStorage.setItem("partitura-ultima", reg.id); montar(); ajustarTela(); Livre.barra(); LetraCaneta.abriu(); Grupo.abriu();
 }
 let relGuardar = 0;
 function guardarLogo() { Grupo.mexeu(); clearTimeout(relGuardar); relGuardar = setTimeout(guardarJa, 900); }
@@ -1024,7 +1028,7 @@ dlg.addEventListener("cancel", e => { if (!P) e.preventDefault(); });
 /* O motor pode ficar pronto antes de chegarmos aqui (e ai o aviso dele se perde) ou depois: tenta ate dar. */
 async function comecar() {
   if (vrv) return; try { vrv = new verovio.toolkit(); } catch { vrv = null; setTimeout(comecar, 60); return; }
-  (Rede.ensinar(cfg.meus), Letras.ensinar(cfg.meus)); larguraAntes = area.clientWidth; ajustarTela();
+  (Rede.ensinar(cfg.meus), Letras.ensinar(cfg.meus), typeof LetraCaneta !== "undefined" && LetraCaneta.aprendeTudo()); larguraAntes = area.clientWidth; ajustarTela();
   navigator.storage?.persist?.();
   const u = localStorage.getItem("partitura-ultima"), r = u && await Arquivos.pegar(u).catch(() => null);
   if (r) tentar(() => abrir(r.xml, r)); if (!P) janelaInicio(); Grupo.inicio();

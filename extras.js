@@ -10,10 +10,23 @@
       const a = this.achar(id); if (!a) return null; let m = a.m, i = a.v.evs.indexOf(a.e) + 1, v = a.v; const vi = this.indiceVoz(a.p, a.m, a.k);
       for (;;) { for (; v && i < v.evs.length; i++) if (pausa || !v.evs[i].pausa) return v.evs[i].els[0].getAttribute("id"); if (++m >= this.total) return null; const d = this.ler(a.p, m); v = d.vozes.get(this.numeroVoz(a.p, d, a.s, vi)); i = 0; }
     },
-    letra(id, verso) { const a = this.achar(id), l = a && filhos(a.e.els[0], "lyric").find(x => (x.getAttribute("number") || "1") === String(verso)); return l ? texto(l, "text") : ""; },
+    letra(id, verso) { const a = this.achar(id), l = a && filhos(a.e.els[0], "lyric").find(x => (x.getAttribute("number") || "1") === String(verso)); return l ? filhos(l, "text").map(t => t.textContent).join("‿") : ""; },
+    /** Hifen antes e depois da silaba. novo: {antes, depois} muda. Numa elisao, "antes" e da primeira parte e "depois" da ultima. */
+    tipoLetra(id, verso, novo) { const a = this.achar(id), l = a && filhos(a.e.els[0], "lyric").find(x => (x.getAttribute("number") || "1") === String(verso)), s = l ? filhos(l, "syllabic") : [], k = s.length ? { antes: /middle|end/.test(s[0].textContent), depois: /begin|middle/.test(s.at(-1).textContent) } : l ? { antes: false, depois: false } : null; if (!novo || !k) return k; const q = { ...k, ...novo }; this.porLetra(id, verso, this.letra(id, verso), q.antes ? (q.depois ? "middle" : "end") : q.depois ? "begin" : "single"); return q; },
+/** Nota que nao recebe silaba: ornamento ou continuacao de uma ligadura de valor. */
+    semLetra(id) { const a = this.achar(id); return !!a && (filhos(a.e.els[0], "grace").length > 0 || filhos(a.e.els[0], "tie").some(t => t.getAttribute("type") === "stop")); },
+    seguinteLetra(id) { let n = this.seguinte(id); while (n && this.semLetra(n)) n = this.seguinte(n); return n; },
+    anteriorDaVoz(id) {
+      const a = this.achar(id); if (!a) return null; let m = a.m, v = a.v, i = v.evs.indexOf(a.e) - 1; const vi = this.indiceVoz(a.p, a.m, a.k);
+      for (;;) { for (; v && i >= 0; i--) if (!v.evs[i].pausa) { const n = v.evs[i].els[0].getAttribute("id"); if (!this.semLetra(n)) return n; } if (--m < 0) return null; const d = this.ler(a.p, m); v = d.vozes.get(this.numeroVoz(a.p, d, a.s, vi)); i = v ? v.evs.length - 1 : 0; }
+    },
+    /** Numero do verso que aparece na linha i (0 = a de cima). */
+    versoNo(id, i) { const a = this.achar(id), l = a ? [...new Set(filhos(a.e.els[0], "lyric").map(x => +(x.getAttribute("number") || 1)))].sort((x, y) => x - y) : []; return l[i] || i + 1; },
+    /** Se a silaba da nota termina com hifen: o comeco da palavra ("co-ra"). */
+    palavraAberta(id, verso) { const k = this.tipoLetra(id, verso); if (!k?.depois) return null; let n = id, t = this.letra(id, verso).split("‿").at(-1); for (let i = 0; i < 9 && this.tipoLetra(n, verso)?.antes && !this.letra(n, verso).includes("‿"); i++) { const a = this.anteriorDaVoz(n); if (!a || !this.letra(a, verso)) break; n = a; t = this.letra(a, verso).split("‿").at(-1) + "-" + t; } return { id, t }; },
     porLetra(id, verso, txt, liga) { // liga: single begin middle end; txt vazio apaga; "_" prolonga
       this.cada([id], (_, a) => { const n = a.e.els[0]; filhos(n, "lyric").filter(x => (x.getAttribute("number") || "1") === String(verso)).forEach(x => x.remove()); if (!txt) return; const l = this.el("lyric"); l.setAttribute("number", verso);
-        if (txt === "_") l.append(this.el("extend")); else l.append(this.el("syllabic", liga || "single"), this.el("text", txt)); this.por(n, l); });
+        if (txt === "_") l.append(this.el("extend")); else { const p = txt.split("‿").filter(Boolean), an = /middle|end/.test(liga || ""), de = /begin|middle/.test(liga || ""), u = p.length - 1; p.forEach((t, i) => { if (i) l.append(this.el("elision", "‿")); const x = !i && an, y = i === u && de; l.append(this.el("syllabic", x ? (y ? "middle" : "end") : y ? "begin" : "single"), this.el("text", t)); }); if (!p.length) return; } this.por(n, l); });
     },
     outro(id, el, testa) { // troca um elemento solto (cifra) no lugar da nota
       this.editar(() => { const a = this.achar(id); if (!a) return; this.tocar(a.p, a.m); const o = a.dados.outros; for (const x of o.filter(x => x.t === a.t && testa(x.el))) o.splice(o.indexOf(x), 1); if (el) o.push({ el, t: a.t }); this.gravar(a.p, a.m, a.dados); });
