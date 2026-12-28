@@ -15,6 +15,15 @@ const Dubois = (() => {
     const c = px().cards[i]; if (!c) return; const m = Math.min(P.total - 1, Math.max(0, c.bar - 1)), l = linhaDe(m); if (!l) return; const v = area.getBoundingClientRect(), r = l.div.getBoundingClientRect(), fim = Math.min(v.bottom, el.getBoundingClientRect().top > v.top + 160 ? el.getBoundingClientRect().top : v.bottom); if (r.top < v.top + 10 || r.bottom > fim - 10) area.scrollTop += r.top - v.top - 30;
     setTimeout(() => { if (!a || !P || m >= P.total) return; const l = linhaDe(m), qs = l && geo(l).pautas.filter(q => q.m === m); if (!qs?.length) return; folha.querySelectorAll(".pisca").forEach(x => x.remove()); const x0 = Math.min(...qs.map(q => q.x0)), x1 = Math.max(...qs.map(q => q.x1)), y0 = Math.min(...qs.map(q => q.topo)) - 14, y1 = Math.max(...qs.map(q => q.topo + 4 * q.S)) + 14, d = Object.assign(document.createElement("div"), { className: "pisca" }); Object.assign(d.style, { left: l.div.offsetLeft + x0 + "px", top: l.div.offsetTop + y0 + "px", width: x1 - x0 + "px", height: y1 - y0 + "px" }); folha.append(d); setTimeout(() => d.remove(), 1800); }, 60); }
   const trecho = () => selB && P ? (selB.m0 === selB.m1 ? " c. " + (selB.m0 + 1) : ` c. ${selB.m0 + 1}–${selB.m1 + 1}`) : "";
+  /** OUVIR das licoes: no MuseScore o plugin escreve o exemplo na partitura; aqui ele toca com a pauta a vista, marcando a nota que soa. */
+  let soa = null;
+  function ouvir(eu) {
+    if (soa) return Meus.pararSom(); const m = eu.m.px, lx = m.lx; if (!lx) return; const L = [...lx.list], cheio = m.voicing(), q = .62, notas = [], ini = []; let t = 0;
+    for (const s of L) { ini.push(t); t += s.dur * q; }
+    L.forEach((s, k) => { notas.push([m.midi(s.name), ini[k], s.dur * q * .97]); if (!cheio || s.cont) return; let d = s.dur; for (let z = k + 1; L[z]?.cont; z++) d += L[z].dur; for (const n of [0, 1, 2]) notas.push([cheio[k][n], ini[k], d * q * .97]); });
+    const pauta = eu.m.raiz.ctx.ids.staffView, marca = Object.assign(document.createElement("div"), { className: "qSoa", hidden: true }); pauta.el.append(marca);
+    const este = soa = { som: null }; este.som = Meus.tocarNotas(notas, () => { marca.remove(); if (soa === este) soa = null; }); m.speak(cheio ? "Escute as pontas: canto e baixo." : "Só o canto, por enquanto. Responda e ouça de novo.", 0);
+    const anda = () => { if (soa !== este) return; if (m.lx !== lx || !pauta.el.isConnected || !pauta.el.offsetParent) return Meus.pararSom(); const a = audio().currentTime - este.som.t0; let k = -1; if (a >= 0 && a < t) while (k + 1 < L.length && ini[k + 1] <= a) k++; marca.hidden = k < 0; if (k >= 0) { const g = m.staffX(L.length, pauta.val("width")); marca.style.left = g.x0 + k * g.w + "px"; marca.style.width = g.w + "px"; } requestAnimationFrame(anda); }; anda(); }
   /** Licoes passo a passo da etapa, antes dos cantos dela. */
   const antes = m => { if (!Array.isArray(m.school)) return ""; const u = m.trail[etapa]?.unit, l = m.school.map((s, k) => [s, k]).filter(([s]) => s.unit === u); return `<h4>Antes dos exercícios</h4><div class="aulas">${l.map(([s, k]) => `<button data-l="${k}"><b>${esc(s.name)}</b><small>${esc(s.goal)}</small><i>${"★".repeat(m.learned?.[s.id] || 0)}</i></button>`).join("")}<button data-v="aula" class="todas">${l.length ? "" : "Esta etapa não tem lição própria. "}Ver as ${m.school.length} lições</button></div><h4>Exercícios</h4>`; };
   function corpo() {
@@ -48,5 +57,5 @@ const Dubois = (() => {
     addEventListener("keyup", () => a && !el.hidden && olha() && mostra()); }
   /** Mudou alguma nota depois da correcao? */
   function olha() { const v = px().cards.length > 0 && P.pilha.at(-1) !== marco, m = v !== velho; velho = v; return m; }
-  return { serve, abre(x) { a = x; if (!el) cria(); aba = ""; velho = false; marco = P.pilha.at(-1); op.min = false; mostra(); }, volta(x) { a = x; if (el) mostra(); }, some() { if (el) el.hidden = true; }, fim(x) { if (a === x) { a = null; if (el) el.hidden = true; } } };
+  return { serve, abre(x) { a = x; if (x.m.raiz.fn.listen && x.m.px.voicing) x.m.raiz.fn.listen = () => ouvir(x); if (!el) cria(); aba = ""; velho = false; marco = P.pilha.at(-1); op.min = false; mostra(); }, volta(x) { a = x; if (el) mostra(); }, some() { if (el) el.hidden = true; }, fim(x) { if (a === x) { a = null; if (el) el.hidden = true; } } };
 })();

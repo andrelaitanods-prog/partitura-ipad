@@ -219,7 +219,7 @@ const Qml = (() => {
     exists: { so: so("FileIO"), f: o => o.ctx.motor.arquivos.tem(o.val("source")) }, read: { so: so("FileIO"), f: o => o.ctx.motor.arquivos.ler(o.val("source")) ?? "" }, write: { so: so("FileIO"), f: (o, t) => o.ctx.motor.arquivos.gravar(o.val("source"), t) }
   };
   function pintaCanvas(o) {
-    const c = o.el, w = o.val("width"), h = o.val("height"), dp = Math.min(3, (devicePixelRatio || 1) * (o.ctx.motor.escala || 1)); if (!(w > 0 && h > 0) || !o.val("visible")) { o.faltaPintar = true; return; } o.faltaPintar = false;
+    const c = o.tela, w = o.val("width"), h = o.val("height"), dp = Math.min(3, (devicePixelRatio || 1) * (o.ctx.motor.escala || 1)); if (!(w > 0 && h > 0) || !o.val("visible")) { o.faltaPintar = true; return; } o.faltaPintar = false;
     const W = Math.round(w * dp), H = Math.round(h * dp); if (c.width !== W || c.height !== H) { c.width = W; c.height = H; } o.c2d.setTransform(dp, 0, 0, dp, 0, 0); entrar(() => o.chama("paint", { x: 0, y: 0, width: w, height: h }));
   }
   const CURVA = { OutCubic: "cubic-bezier(.22,.61,.36,1)", OutBack: "cubic-bezier(.34,1.56,.64,1)" };
@@ -291,8 +291,8 @@ const Qml = (() => {
 
   // ---- cada tipo na tela
   function nasce(o) {
-    o.cel("#kids"); if (SEMTELA.has(o.base)) return; const nat = { Canvas: "canvas", Image: "img" }[o.base] || "div", e = o.el = document.createElement(nat); e.className = "q q" + o.base;
-    if (o.base === "Canvas") { const c = o.c2d = e.getContext("2d"), d = Object.getOwnPropertyDescriptor(CanvasRenderingContext2D.prototype, "font"); Object.defineProperty(c, "font", { get: () => d.get.call(c), set: v => d.set.call(c, String(v).replace(/['"]?(Nunito|Varela Round|Quicksand)['"]?/, m => FAMILIA(m.replace(/['"]/g, "")))) }); if (!c.reset) c.reset = () => c.clearRect(0, 0, 1e5, 1e5); }
+    o.cel("#kids"); if (SEMTELA.has(o.base)) return; const nat = { Image: "img" }[o.base] || "div", e = o.el = document.createElement(nat); e.className = "q q" + o.base;
+    if (o.base === "Canvas") { /* o desenho fica dentro de um div: filho de <canvas> nao recebe toque */ const c = o.c2d = (o.tela = e.appendChild(Object.assign(document.createElement("canvas"), { className: "qTela" }))).getContext("2d"), d = Object.getOwnPropertyDescriptor(CanvasRenderingContext2D.prototype, "font"); Object.defineProperty(c, "font", { get: () => d.get.call(c), set: v => d.set.call(c, String(v).replace(/['"]?(Nunito|Varela Round|Quicksand)['"]?/, m => FAMILIA(m.replace(/['"]/g, "")))) }); if (!c.reset) c.reset = () => c.clearRect(0, 0, 1e5, 1e5); }
     if (o.base === "Flickable" || o.base === "ListView" || o.base === "ScrollView") { const m = o.miolo = new Obj(o.base === "ListView" ? "ListView" : "Item", o.base === "ListView" ? "ListView" : "Item", o.ctx, o); m.miolo = null; m.interno = true; m.el = document.createElement("div"); m.el.className = "q"; m.cel("#kids"); m.itemPai = o; m.liga("width", () => o.base !== "ListView" && o.cs.has("contentWidth") && o.val("contentWidth") > 0 ? o.val("contentWidth") : o.val("width")); m.liga("spacing", () => o.val("spacing")); m.liga("height", () => o.base === "ListView" ? m.val("#pos").h : Math.max(o.cs.has("contentHeight") ? o.val("contentHeight") : 0, o.base === "ScrollView" ? Math.max(o.val("height"), ...itens(m).map(k => k.val("implicitHeight"))) : 0)); e.append(m.el); e.addEventListener("scroll", () => { if (o.rolando) return; o.cel("contentY").v = e.scrollTop; o.cel("contentY").espalha(); }, { passive: true }); }
   }
   const px = v => (Math.round(v * 100) / 100) + "px";
@@ -307,7 +307,7 @@ const Qml = (() => {
     if (TX.has(o.base)) texto(o); if (o.base === "MouseArea") rato(o); if (["Button", "TabButton", "ToolButton"].includes(o.base)) botao(o); if (["CheckBox", "RadioButton", "Switch"].includes(o.base)) caixinha(o); if (o.base === "ComboBox") combo(o); if (POPUP.has(o.base)) popup(o); if (o.base === "TabBar") abas(o);
     if (o.base === "Image") { e.onload = () => entrar(() => o.cel("#natural").set({ w: e.naturalWidth, h: e.naturalHeight })); efeito(() => { const s = String(o.val("source") || ""); if (/^data:image\//.test(s)) e.src = s; else e.removeAttribute("src"); S.objectFit = o.val("fillMode") === 2 ? "cover" : o.val("fillMode") === 1 ? "contain" : "fill"; }, o); }
     if (o.miolo) { efeito(() => { const y = o.val("contentY"); void o.val("visible"); o.miolo.val("height"); o.rolando = true; queueMicrotask(() => { if (Math.abs(e.scrollTop - y) > 1) e.scrollTop = y; o.rolando = false; }); }, o); return; }
-    efeito(() => { const l = [o.fundoO?.el, ...itens(o).map(k => k.el), o.conteudo?.el].filter(Boolean); let i = 0; for (const k of l) { if (e.children[i] !== k) e.insertBefore(k, e.children[i] || null); i++; } while (e.children.length > i && !TX.has(o.base) && !o.nativo) e.lastChild.remove(); }, o);
+    efeito(() => { const l = [o.tela, o.fundoO?.el, ...itens(o).map(k => k.el), o.conteudo?.el].filter(Boolean); let i = 0; for (const k of l) { if (e.children[i] !== k) e.insertBefore(k, e.children[i] || null); i++; } while (e.children.length > i && !TX.has(o.base) && !o.nativo) e.lastChild.remove(); }, o);
   }
   function texto(o) { const S = o.el.style, le = o.base === "TextEdit" || o.base === "TextArea"; let ult = null; if (le) o.el.classList.add("qSel"); o.el.addEventListener("click", e => { const a = e.target.closest("a"); if (!a) return; e.preventDefault(); entrar(() => o.chama("linkActivated", a.getAttribute("href"))); });
     efeito(() => { if (!o.val("visible")) return; const t = String(o.val("text") ?? ""), h = rico(o), chave = h + t; if (chave !== ult) { ult = chave; if (h) o.el.innerHTML = limpar(t); else o.el.textContent = t; o.el.classList.toggle("qHtml", h); if (h && o.manip.has("linkActivated")) o.el.classList.add("qLink"); }

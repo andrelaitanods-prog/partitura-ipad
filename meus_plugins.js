@@ -60,5 +60,5 @@ const Meus = (() => {
   }
   addEventListener("resize", medir); for (const n of ["keydown", "keyup"]) addEventListener(n, e => { if (vivo && !cfg.pluginMeia && !e.target.closest?.("input,textarea,select")) { if (e.key === "Escape") { const p = [...vivo.casa.querySelectorAll(".qVeu")].pop(); if (n === "keydown") p ? p.click() : esconder(); } e.stopPropagation(); } }, true);
   document.body.append(Object.assign(document.createElement("div"), { id: "voltaPlugins" })); CMD["V:meusplugins"] = tela; carregarLista();
-  return { guardar, tela, trazer, abrir: abrirPlugin, cheia: mostrar, esconder, abertos, get lista() { return lista; }, get vivo() { return vivo; }, carregarLista, fecharDeVez };
+  return { guardar, tela, trazer, tocarNotas, pararSom, abrir: abrirPlugin, cheia: mostrar, esconder, abertos, get lista() { return lista; }, get vivo() { return vivo; }, carregarLista, fecharDeVez };
 })();

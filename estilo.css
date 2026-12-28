@@ -158,3 +158,5 @@ body.meiaPlugin{box-sizing:border-box;padding-bottom:56vh}body.meiaPlugin #keypa
 #dubois .aulas button { display: flex; flex-direction: column; align-items: flex-start; text-align: left; padding: 6px 10px; min-height: 50px; background: #e6f7e1; border: 1px solid #2f7a23; color: #245f1b; }
 #dubois .aulas .todas { background: #fff; justify-content: center; }
 #dubois .aulas i { color: #946000; font-style: normal; font-size: 12px; }
+.qTela { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.qSoa { position: absolute; top: 0; height: 100%; background: #ffd75e66; border-radius: 8px; pointer-events: none; }
