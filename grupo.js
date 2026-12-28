@@ -55,7 +55,7 @@ const Grupo = (() => {
   function aplicar(l, cab) {
     const ms = new Set(), ks = []; G.mudo = true; try { for (const [k, xml, v] of l) { if (doComp(k) !== xml) { ms.add(porComp(k, xml)); ks.push(k); } G.v.set(k, v); G.x.set(k, xml); G.sujo.delete(k); } if (ks.length) { esquecer(ks); sel = sel.filter(id => P.achar(id)); fecharOpcoes(); atualizar([...ms]); } if (cab && cab !== cabecalhoXml()) porCab(cab); } finally { G.mudo = false; }
   }
-  function porTudo(xml, r) { const c = cursor, x = area.scrollLeft, y = area.scrollTop, vis = visiveis, n = P?.partes.length; G.mudo = true; try { abrir(xml, r || reg); if (n === P.partes.length) visiveis = vis; if (c && P.comp[c.p]?.[c.m]) cursor = c; montar(); area.scrollLeft = x; area.scrollTop = y; guardarLogo(); } finally { G.mudo = false; } G.sujo.clear(); G.tudo = false; G.x.clear(); G.cab = cabecalhoXml(); }
+  function porTudo(xml, r) { const c = cursor, x = area.scrollLeft, y = area.scrollTop, vis = visiveis, n = P?.partes.length; G.mudo = true; try { abrir(xml, r || reg); if (n === P.partes.length) visiveis = vis; if (c && P.comp[c.p]?.[c.m]) cursor = c; montar(); area.scrollLeft = x; area.scrollTop = y; guardarLogo(); } finally { G.mudo = false; } G.sujo.clear(); G.adiado.clear(); G.tudo = false; G.x.clear(); G.cab = cabecalhoXml(); }
 
   /* ---- o que mudou aqui ---- */
   function vigiar() { if (!P || P.vigiada) return; P.vigiada = true; const base = Partitura.prototype, marca = f => G && !G.mudo && f();
@@ -64,7 +64,7 @@ const Grupo = (() => {
   function levar() {
     if (!G || !P || G.reg !== reg.id || dedo) return dedo && mexeu(); if (!G.dono && (!G.host?.ok || G.voo)) { if (!G.host?.ok && G.entrou) lembrar(); return; }
     if (G.tudo) { G.tudo = false; G.sujo.clear(); G.x.clear(); G.cab = cabecalhoXml(); const xml = P.exportar(); if (G.dono) { G.ep = sorteio(8); G.seq++; G.v.clear(); todos({ t: "x", xml, ep: G.ep, seq: G.seq, quem: nome() }); } else { G.voo = { l: [], tudo: true }; diz(G.host, { t: "x", xml, ep: G.ep, seq: G.seq }); } return; }
-    const l = []; for (const k of G.sujo) { const [p, m] = k.split(",").map(Number); if (!P.comp[p]?.[m]) continue; const x = doComp(k); if (x !== G.x.get(k)) { G.x.set(k, x); l.push([k, x, G.v.get(k) || 0]); } } G.sujo.clear(); const c = cabecalhoXml(), cab = c !== G.cab ? c : undefined; G.cab = c; if (!l.length && !cab) return;
+    const l = [], volta = []; for (const k of G.sujo) { const [p, m] = k.split(",").map(Number); if (!P.comp[p]?.[m]) continue; const x = doComp(k); if (x !== G.x.get(k)) { G.x.set(k, x); l.push([k, x, G.v.get(k) || 0]); } else if (G.adiado.has(k)) volta.push(G.adiado.get(k)); G.adiado.delete(k); } G.sujo.clear(); if (volta.length) aplicar(volta); const c = cabecalhoXml(), cab = c !== G.cab ? c : undefined; G.cab = c; if (!l.length && !cab) return;
     if (G.dono) { for (const o of l) { o[2] = ++G.seq; G.v.set(o[0], G.seq); } todos({ t: "c", l, cab, seq: G.seq }); } else { G.voo = { l: l.map(o => o[0]), tudo: false }; diz(G.host, { t: "c", l, cab }); }
   }
   async function salvarCopia(xml) { const t = P.titulo + " (minha cópia)"; await Arquivos.guardar({ id: String(Date.now()), titulo: t, quando: Date.now(), xml }).catch(() => {}); avisar("A partitura do grupo mudou enquanto você estava sem ligação. Guardei a sua versão como “" + t + "”.", 8000); }
@@ -97,7 +97,8 @@ const Grupo = (() => {
     if (m.t === "x") { levar(); if (m.ep !== G.ep || m.seq !== G.seq) return diz(c, { t: "naox", xml: P.exportar(), v: [...G.v], ep: G.ep, seq: G.seq }); try { new Partitura(m.xml); } catch { return diz(c, { t: "naox", xml: P.exportar(), v: [...G.v], ep: G.ep, seq: G.seq }); } porTudo(m.xml); G.ep = sorteio(8); G.seq++; G.v.clear(); diz(c, { t: "okx", ep: G.ep, seq: G.seq }); todos({ t: "x", xml: m.xml, ep: G.ep, seq: G.seq, quem: p.nome }, c); avisar(p.nome + " mudou a estrutura da partitura."); }
   }
   function doDono(m) {
-    if (m.t === "c") { const perdi = m.l.filter(([k, x]) => G.sujo.has(k) && doComp(k) !== x).map(o => o[0]); aplicar(m.l, m.cab); G.seq = Math.max(G.seq, m.seq); if (perdi.length) avisar(aviso(perdi), 4500); }
+    if (m.t === "c") { // o que ainda ia sair daqui sai primeiro, sobre a versao em que foi escrito: quem abriu a sala junta os dois e devolve
+      if (m.l.some(([k]) => G.sujo.has(k))) levar(); const meu = k => G.voo?.l.includes(k) || G.sujo.has(k); for (const o of m.l) if (!G.voo?.l.includes(o[0]) && meu(o[0])) G.adiado.set(o[0], o); aplicar(m.l.filter(([k]) => !meu(k)), m.cab); G.seq = Math.max(G.seq, m.seq); }
     else if (m.t === "ok") { const depois = new Set(G.sujo); for (const [k, v] of m.ok) G.v.set(k, v); G.voo = null; if (m.nao.length) { aplicar(m.nao); avisar(aviso(m.nao.map(o => o[0])), 4500); } for (const k of depois) if (!m.nao.some(o => o[0] === k)) G.sujo.add(k); G.seq = m.seq; mexeu(); }
     else if (m.t === "okx") { G.voo = null; G.ep = m.ep; G.seq = m.seq; G.v.clear(); mexeu(); }
     else if (m.t === "naox" || m.t === "x") { const meu = m.t === "naox" || G.tudo || G.sujo.size || G.voo; porTudo(m.xml); G.voo = null; G.v = new Map(m.v || []); G.ep = m.ep; G.seq = m.seq; avisar(meu ? "Outra pessoa mudou a partitura ao mesmo tempo. Refaça a sua última mudança." : (m.quem || "Alguém") + " mudou a estrutura da partitura.", 4500); }
@@ -115,7 +116,7 @@ const Grupo = (() => {
 
   /* ---- sala ---- */
   const lembrar = () => localStorage.setItem(GUARDA, JSON.stringify({ cod: G.cod, dono: G.dono, reg: G.reg, eu: G.eu, quando: Date.now(), sujo: !G.dono && !G.host?.ok && !!(G.sujo.size || G.tudo) }));
-  const nova = (cod, dono, eu) => ({ cod, dono, eu: eu || sorteio(8), ep: null, seq: 0, v: new Map(), x: new Map(), sujo: new Set(), tudo: false, voo: null, pares: new Map(), gente: new Map(), host: null, reg: null, mudo: false });
+  const nova = (cod, dono, eu) => ({ cod, dono, eu: eu || sorteio(8), ep: null, seq: 0, v: new Map(), x: new Map(), sujo: new Set(), adiado: new Map(), tudo: false, voo: null, pares: new Map(), gente: new Map(), host: null, reg: null, mudo: false });
   function criar(cod, eu) {
     sair(true); G = nova(cod || sorteio(15), true, eu); const g = G; g.ep = sorteio(8); g.reg = reg.id; g.cab = cabecalhoXml(); g.gente.set(g.eu, { nome: nome(), cor: CORES_P[0] }); vigiar(); let tent = 0;
     const liga = () => g.sinal = sinal(idSala(g.cod), { pronto: () => { g.aberta = true; lembrar(); mostra(); if (dlg.open && $("#salaAqui")) janelaGrupo(); }, ocupado: () => { g.sinal.fecha(); if (cod && ++tent < 25) return void setTimeout(() => G === g && liga(), 4000); if (!cod) { g.cod = sorteio(15); liga(); } else { sair(); avisar("Não consegui reabrir a sala.", 4000); } }, chega: (quem, tipo, x) => { if (G !== g) return; let c = g.pares.get(quem); if (tipo === "OFFER") { if (g.pares.size > MAX + 3) return; if (c) { c.morto = true; c.pc.close(); } c = par(quem, false); c.id = x.id; c.nasceu = Date.now(); g.pares.set(quem, c); } if (c) trata(c, tipo, x); } }); liga(); mostra();
