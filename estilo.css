@@ -146,3 +146,9 @@ body.meiaPlugin{box-sizing:border-box;padding-bottom:56vh}body.meiaPlugin #keypa
 #dlg .marca.baixo { margin-top: 10px; padding-top: 12px; border-top: 1px solid var(--linha); }
 #filtroLetra { position: fixed; left: 50%; transform: translateX(-50%); z-index: 6; display: flex; align-items: center; gap: 4px; max-width: 96vw; overflow-x: auto; padding: 5px 6px 5px 14px; background: var(--botao); border: 1px solid var(--linha); border-radius: 14px; box-shadow: 0 5px 20px #0003; font-size: 15px; } #filtroLetra[hidden] { display: none; }
 #filtroLetra span { white-space: nowrap; margin-right: 8px; font-weight: 600; } #filtroLetra button { flex: none; min-height: 44px; min-width: 44px; padding: 0 12px; border: 0; border-radius: 9px; background: none; color: inherit; font: inherit; } #filtroLetra button:active { background: var(--abas); } #filtroLetra .forte { background: var(--sel); color: #fff; }
+#folhaImp { position: fixed; inset: 0; z-index: 60; background: #fff; color: #222; display: flex; flex-direction: column; }
+#folhaImp header { display: flex; align-items: center; gap: 8px; padding: calc(8px + env(safe-area-inset-top)) 12px 8px; background: #2f7a23; color: #fff; flex: none; }
+#folhaImp header b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#folhaImp header button { background: #fff; color: #245f1b; min-height: 42px; font-weight: 700; }
+#folhaImp .rola { flex: 1; min-height: 0; overflow: auto; -webkit-overflow-scrolling: touch; padding: 0 14px 30px; touch-action: pan-y pinch-zoom; }
+@media print { @page { size: A4; margin: 15mm 16mm; } html:has(#folhaImp), body:has(#folhaImp) { position: static; height: auto; min-height: 0; overflow: visible; display: block; background: #fff; } body:has(#folhaImp) > *:not(#folhaImp) { display: none !important; } #folhaImp { position: static; display: block; } #folhaImp header { display: none; } #folhaImp .rola { overflow: visible; padding: 0; } }
