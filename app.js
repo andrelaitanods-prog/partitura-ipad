@@ -862,9 +862,11 @@ function bip(h, p, m) { if (h && !h.unp) try { const pr = Sons.programa(p), tr =
 let carregando = 0;
 async function tocar() {
   if (toque) return pararToque(); if (carregando) { carregando = 0; $("#btTocar").textContent = "▶ Tocar"; return; }
-  const au = reg?.audio; if (au?.blob instanceof Blob) { if (semDesenho(au.de) === semDesenho(P.exportar())) return tocarMuse(au.blob); if (!au.avisei) { au.avisei = true; avisar("A partitura mudou desde o áudio MuseSounds. Tocando com os sons do iPad; envie de novo ao PC para atualizar.", 5000); } }
+  const canta = Cantor.liga, au = canta ? null : reg?.audio; if (au?.blob instanceof Blob) { if (semDesenho(au.de) === semDesenho(P.exportar())) return tocarMuse(au.blob); if (!au.avisei) { au.avisei = true; avisar("A partitura mudou desde o áudio MuseSounds. Tocando com os sons do iPad; envie de novo ao PC para atualizar.", 5000); } }
   const a = audio(), falta = Sons.faltam(); if (falta.length) { const eu = carregando = Date.now(), de = P; $("#btTocar").textContent = "Baixando sons…"; await Promise.allSettled(falta.map(x => Sons.carregar(a, x))); if (carregando !== eu || P !== de) return; carregando = 0; if (Sons.faltam().length) avisar("Sem internet para baixar os sons. Tocando com o som simples.", 3500); }
-  tocarJa();
+  if (!canta) return tocarJa();
+  const eu = carregando = Date.now(), de = P, bt = $("#btTocar"); bt.textContent = "Preparando vozes…"; let voz = null; try { voz = await Cantor.comeca(a, cursor?.m || 0, (i, n) => { if (carregando === eu) bt.textContent = `Vozes ${i + 1} de ${n}…`; }); } catch (e) { console.warn(e); if (carregando === eu) avisar("Não consegui preparar as vozes. Na primeira vez é preciso internet. Tocando sem cantar.", 5000); }
+  if (carregando !== eu || P !== de) { voz?.stop(); return; } carregando = 0; tocarJa(voz);
 }
 /** Audio feito pelo MuseScore do PC com MuseSounds; a linha segue pelo tempo de cada compasso. */
 const semDesenho = x => String(x).replace(/<\?desenho [^?]*\?>/g, ""); // riscar por cima nao muda o som
@@ -874,18 +876,19 @@ function tocarMuse(blob) {
   el.play().catch(e => { console.warn(e); pararToque(); avisar("Não consegui tocar este áudio."); }); const eu = toque, passo = () => { if (toque !== eu) return; const x = marcas.find(q => el.currentTime < q.t1), r = $("#tocando"); if (x && r) linhaTocando(r, x, (el.currentTime - x.t0) / (x.t1 - x.t0)); toque.q = requestAnimationFrame(passo); }; passo();
 }
 function linhaTocando(r, x, f) { const l = linhaDe(x.m); if (!l?.feita) { if (l) desenhar(l); else return; } const q = geo(l).pautas.filter(w => w.m === x.m); if (!q.length) return; r.hidden = false; Object.assign(r.style, { left: l.div.offsetLeft + q[0].ini + (q[0].x1 - q[0].ini) * Math.max(0, Math.min(1, f)) + "px", top: l.div.offsetTop + q[0].topo - 10 + "px", height: q.at(-1).topo + 4 * q.at(-1).S - q[0].topo + 20 + "px" }); }
-function tocarJa() {
+function tocarJa(voz) {
   const a = audio(), tempoEm = m => +P.comp[0][m].querySelector("sound[tempo]")?.getAttribute("tempo") || 0; let bpm = 0, seg; for (let m = cursor?.m || 0; m >= 0 && !bpm; m--) bpm = tempoEm(m); seg = 60 / (bpm || 100) / P.D;
   toque = { m: cursor?.m || 0, t: a.currentTime + 0.12, osc: [], marcas: [], presas: new Map() }; const como = Sons.interprete();
+  if (voz) { toque.osc.push(voz); toque.t = a.currentTime + .4; voz.solta(toque.t); }
   $("#btTocar").textContent = "■ Parar";
   const passo = () => {
-    if (!toque) return;
+    if (!toque) return; voz?.passo(a.currentTime);
     while (toque.m < P.total && toque.t < a.currentTime + 1.2) {
       const m = toque.m; let len = 0; const novoT = tempoEm(m); if (novoT) seg = 60 / novoT / P.D;
       for (let p = 0; p < P.partes.length; p++) {
         const d = P.ler(p, m), tr = P.estado(p, m).cromatico; len = Math.max(len, d.len);
         for (const v of d.vozes.values()) for (const e of v.evs) if (!e.pausa) for (const n of e.els) {
-          const h = P.altura(n); if (!h || h.unp || filhos(n, "tie").some(x => x.getAttribute("type") === "stop")) continue;
+          const h = P.altura(n); if (!h || h.unp || voz?.ids.has(n.getAttribute("id")) || filhos(n, "tie").some(x => x.getAttribute("type") === "stop")) continue;
           let dur = e.dur, mm = m, ev = e, vv = v, nn = n; // soma as ligadas
           while (nn && filhos(nn, "tie").some(x => x.getAttribute("type") === "start")) {
             let i = vv.evs.indexOf(ev) + 1; if (i >= vv.evs.length) { if (++mm >= P.total) break; const k = texto(nn, "voice", "1"); vv = P.ler(p, mm).vozes.get(k); i = 0; if (!vv) break; }
@@ -993,6 +996,7 @@ function janelaInserir() {
 function janelaAjuda() {
   janela(`<h2>Como usar</h2><h3>Pencil</h3><ul><li><b>Escreva o compasso inteiro.</b> A pauta fica verde. Ela vira nota quando você escreve em outro compasso, toca fora com o Pencil ou toca em <b>Pronto</b>. Pode apoiar a mão.</li><li><b>Pauta laranja:</b> os tempos passaram do tamanho. Corrija a tinta e toque em Pronto.</li><li><b>Nota laranja:</b> fiquei em dúvida. Toque nela e escolha a certa.</li><li><b>Quiálteras:</b> junte as notas com a barra; se precisar, escreva um 3 em cima.</li><li><b>Fórmula de compasso:</b> escreva um número sobre o outro no começo do compasso (3/4, 6/8…).</li><li><b>Andamento e textos:</b> escreva Allegro, ♩ = 80, dolce, rit… fora da pauta.</li><li><b>Borracha rápida:</b> dois toques com a ponta do Pencil no mesmo lugar; mais dois voltam ao lápis.</li><li><b>Dinâmicas:</b> escreva p, pp, mp, mf, f, ff, sf, sfz… abaixo ou acima da pauta, fora das linhas.</li><li><b>Crescendo e diminuendo:</b> desenhe abaixo da pauta.</li><li><b>Arrastar:</b> ponha a ponta na cabeça da nota e puxe para cima ou para baixo: a nota passa por cada linha e espaço, com o nome e o som. Dinâmicas, textos e crescendos também andam; segure a ponta de um crescendo para esticá-lo.</li><li><b>Mais um traço na haste</b> muda colcheia em semicolcheia; a borracha na barra faz o contrário.</li><li><b>O compasso se acerta:</b> se você põe um ponto numa mínima, a mínima seguinte vira semínima. Tirar o ponto desfaz.</li></ul>
     <h3>Dedos</h3><ul><li><b>Um dedo</b> move a página; <b>dois dedos</b> aproximam e afastam.</li><li><b>Toque em qualquer coisa</b> para mudar: nota, dinâmica, texto, andamento, crescendo, ligadura, acidente, clave, armadura, fórmula, letra, cifra, título, autores e nome do instrumento.</li><li><b>Toque num compasso</b> para escolher; puxe as bolinhas azuis para pegar mais. Embaixo aparecem copiar, colar, transpor e o resto.</li><li><b>Toque e segure</b> no compasso, na barra de compasso, numa nota, acima ou abaixo da pauta: abre o menu daquele lugar.</li><li><b>Três dedos:</b> para a esquerda desfaz, para a direita refaz, juntar copia, abrir cola.</li><li><b>Três toques na clave</b> escolhem a pauta inteira; <b>dois toques</b> fora dela desmarcam.</li></ul>
+    <h3>Cantar a letra</h3><ul><li>Com letra escrita, aparece o botão <b>Cantar</b> ao lado de Tocar. As vozes cantam as sílabas e os instrumentos acompanham. Na primeira vez é preciso internet para baixar as vozes.</li><li>Na aba <b>Reproduzir</b>, <b>Vozes e verso</b> escolhe quem canta cada pauta, o verso e se é um cantor ou um coro.</li><li>Naipe do coro sem letra canta as sílabas do naipe que tem. Vírgula ou ponto na letra faz respirar.</li></ul>
     <h3>Revisor</h3><ul><li>Enquanto você escreve, o app marca <b>quintas e oitavas paralelas</b>, nota <b>fora da extensão</b> e <b>salto difícil</b> de cantar. Toque na marca com o dedo para ler ou ignorar.</li><li>O botão de avisos, embaixo à esquerda, abre a lista. Ali você escolhe o que revisar e muda as extensões.</li><li>Três ou mais oitavas seguidas contam como dobramento, sem aviso.</li></ul>
     <h3>Reduzir e distribuir</h3><ul><li>Na aba <b>Revisão</b>: <b>Reduzir para piano</b> junta as vozes em duas mãos; <b>Distribuir</b> passa a música para quarteto, orquestra de cordas, coro ou piano. A partitura original não muda.</li></ul>
     <h3>Juntar compassos</h3><ul><li>Escolha dois ou mais compassos e toque em <b>Juntar compassos</b>. <b>Na mesma linha</b> deixa todos num sistema só; <b>Num compasso só</b> soma os tempos (dois de 2/4 viram um de 4/4).</li></ul>
@@ -1020,10 +1024,10 @@ function janelaEnsinar() {
 function abrir(xml, r) {
   const nova = new Partitura(xml); pararToque();
   P = nova; reg = r || { id: String(Date.now()) }; visiveis = P.partes.map((_, i) => i); sel = []; entrada = false; vi = 0; cursor = { p: 0, s: 1, vi: 0, m: 0, t: 0 }; blocos = []; ativo = null; selB = null; carimbo = null; colando = false; if (clip) clip.onde = null; mudou.u = undefined; area.scrollTop = 0; escritas.clear(); ligaPend = null; fecharOpcoes(); Livre.mudou();
-  localStorage.setItem("partitura-ultima", reg.id); montar(); ajustarTela(); Livre.barra(); LetraCaneta.abriu(); CifraCaneta.abriu(); Grupo.abriu(); Revisor.abriu();
+  localStorage.setItem("partitura-ultima", reg.id); montar(); ajustarTela(); Livre.barra(); LetraCaneta.abriu(); CifraCaneta.abriu(); Grupo.abriu(); Revisor.abriu(); Cantor.botao();
 }
 let relGuardar = 0;
-function guardarLogo() { Grupo.mexeu(); Revisor.mexeu(); clearTimeout(relGuardar); relGuardar = setTimeout(guardarJa, 900); }
+function guardarLogo() { Grupo.mexeu(); Revisor.mexeu(); clearTimeout(guardarLogo.c); guardarLogo.c = setTimeout(Cantor.botao, 250); clearTimeout(relGuardar); relGuardar = setTimeout(guardarJa, 900); }
 async function guardarJa() {
   clearTimeout(relGuardar); if (!P || !reg || reg.apagada) return;
   Object.assign(reg, { titulo: P.titulo, quando: Date.now(), xml: P.exportar() });
@@ -1040,7 +1044,7 @@ $("#arquivo").onchange = async e => {
   try { const xml = await Arquivos.ler(f); await guardarJa(); abrir(xml, { id: String(Date.now()), arquivo: f.name.replace(/\.[^.]+$/, "") }); if (dlg.open) dlg.close(); guardarLogo(); } catch (x) { console.warn(x); avisar(x.message, 5000); }
 };
 const tamanho = d => { cfg.escala = Math.min(150, Math.max(35, cfg.escala + d)); salvarCfg(); remontar(); };
-const ACOES = { inicio: janelaInicio, grupo: () => Grupo.janela(), desfazer: () => desfazer(), refazer: () => refazer(), tocar, pautas: janelaPautas, inserir: janelaInserir, enviar,
+const ACOES = { inicio: janelaInicio, grupo: () => Grupo.janela(), desfazer: () => desfazer(), refazer: () => refazer(), tocar, cantar: () => Cantor.alterna(), pautas: janelaPautas, inserir: janelaInserir, enviar,
   mouse: () => { cfg.dedo = !cfg.dedo; salvarCfg(); marcar(); avisar(cfg.dedo ? "O dedo e o mouse agora escrevem." : "O dedo volta a rolar a página."); }, keypad: () => { cfg.keypad = !cfg.keypad; salvarCfg(); marcar(); } };
 $("#barra").addEventListener("click", e => { const b = e.target.closest("button"); if (!b) return; b.blur(); fecharOpcoes(); if (b.dataset.f) { ferramenta(b.dataset.f); return; } if (P && !["desfazer", "refazer", "keypad", "mouse"].includes(b.dataset.a)) entender(false); if (b.dataset.voz) { if (P) mudarVoz(+b.dataset.voz); } else if (P || b.dataset.a === "inicio") ACOES[b.dataset.a](); });
 let larguraAntes = 0;

@@ -44,5 +44,7 @@ const Sons = (() => {
       return { n0, n1: em(q.niv, t + dur - 2), art: q.pz.filter(z => z[0] <= t + 1).at(-1)[1] ? "z" : tem("staccato") || tem("staccatissimo") || tem("spiccato") ? "c" : "s", legato, acento: tem("strong-accent") ? 1.6 : tem("accent") ? 1.4 : 1 }; };
   }
   const faltam = () => [...new Set(P.partes.map((_, p) => programa(p)))].filter(x => !chaves(x).every(k => prontos.has(k)));
-  return { programa, carregar, tocarNota, faltam, prontos, interprete, qual, chaves };
+  /** Entrada na sala para outro som (o canto), num lugar do palco. */
+  function entrada(a, id, pan) { const r = sala(a); if (!r.lugares.has(id)) { const p = a.createStereoPanner ? a.createStereoPanner() : a.createGain(); if (p.pan) p.pan.value = Math.max(-1, Math.min(1, pan)); p.connect(r.dir); p.connect(r.rev); r.lugares.set(id, p); } return r.lugares.get(id); }
+  return { entrada, programa, carregar, tocarNota, faltam, prontos, interprete, qual, chaves };
 })();
