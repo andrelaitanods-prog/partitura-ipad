@@ -152,3 +152,9 @@ body.meiaPlugin{box-sizing:border-box;padding-bottom:56vh}body.meiaPlugin #keypa
 #folhaImp header button { background: #fff; color: #245f1b; min-height: 42px; font-weight: 700; }
 #folhaImp .rola { flex: 1; min-height: 0; overflow: auto; -webkit-overflow-scrolling: touch; padding: 0 14px 30px; touch-action: pan-y pinch-zoom; }
 @media print { @page { size: A4; margin: 15mm 16mm; } html:has(#folhaImp), body:has(#folhaImp) { position: static; height: auto; min-height: 0; overflow: visible; display: block; background: #fff; } body:has(#folhaImp) > *:not(#folhaImp) { display: none !important; } #folhaImp { position: static; display: block; } #folhaImp header { display: none; } #folhaImp .rola { overflow: visible; padding: 0; } }
+#dubois nav .aula { background: #e6f7e1; border-color: #2f7a23; color: #245f1b; font-weight: 700; }
+#dubois h4 { margin: 10px 0 0; font-size: 13px; color: #59616d; }
+#dubois .aulas { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 6px; margin-top: 6px; }
+#dubois .aulas button { display: flex; flex-direction: column; align-items: flex-start; text-align: left; padding: 6px 10px; min-height: 50px; background: #e6f7e1; border: 1px solid #2f7a23; color: #245f1b; }
+#dubois .aulas .todas { background: #fff; justify-content: center; }
+#dubois .aulas i { color: #946000; font-style: normal; font-size: 12px; }

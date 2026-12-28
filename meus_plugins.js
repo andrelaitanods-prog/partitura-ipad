@@ -20,9 +20,10 @@ const Meus = (() => {
   function tela() {
     janela(`<h2>Meus plugins</h2><div class="lista">${lista.map(r => `<div><button class="nome" data-x="ver|${esc(r.nome)}">${esc(r.titulo)} <small>${esc([r.versao && "versão " + r.versao, r.sobre].filter(Boolean).join(" · "))}</small></button><button data-x="tira|${esc(r.nome)}">Remover</button></div>`).join("") || "<p>Nenhum ainda.</p>"}</div><p>Seus plugins do MuseScore ficam só neste aparelho. Toque em Trazer e escolha <b>Meus plugins.json</b> na pasta <b>Partitura iPad</b> do Google Drive, ou os arquivos .qml.</p><div class="fim"><button data-x="fechar">Fechar</button><button class="forte" data-x="traz">Trazer</button></div>`, {
       ver: n => { dlg.close(); abrirPlugin(n); }, tira: async (n, b) => { if (!b.dataset.certo) { b.dataset.certo = 1; b.textContent = "Remover mesmo?"; return; } await op("readwrite", s => s.delete(n)); fecharDeVez(n); await carregarLista(); tela(); },
-      traz: () => { const i = Object.assign(document.createElement("input"), { type: "file", multiple: true }); i.onchange = async () => { try { const r = await guardar(i.files); tela(); avisar((r.n ? r.n + (r.n > 1 ? " plugins guardados." : " plugin guardado.") : "") + (r.ruins.length ? " Não consegui ler: " + r.ruins.join(", ") + "." : ""), 5000); } catch (e) { avisar("Não consegui guardar: " + e.message, 5000); } }; i.click(); }
+      traz: () => trazer()
     });
   }
+  function trazer() { const i = Object.assign(document.createElement("input"), { type: "file", multiple: true }); i.onchange = async () => { try { const r = await guardar(i.files); tela(); avisar((r.n ? r.n + (r.n > 1 ? " plugins guardados." : " plugin guardado.") : "") + (r.ruins.length ? " Não consegui ler: " + r.ruins.join(", ") + "." : ""), 5000); } catch (e) { avisar("Não consegui guardar: " + e.message, 5000); } }; i.click(); }
 
   // ---- janela do plugin
   const ARQ = { nome: u => String(u).split(/[\\/]/).pop(), tem: u => localStorage.getItem("plugin:" + ARQ.nome(u)) !== null, ler: u => localStorage.getItem("plugin:" + ARQ.nome(u)), gravar: (u, t) => { try { localStorage.setItem("plugin:" + ARQ.nome(u), t); return true; } catch { return false; } } };
@@ -59,5 +60,5 @@ const Meus = (() => {
   }
   addEventListener("resize", medir); for (const n of ["keydown", "keyup"]) addEventListener(n, e => { if (vivo && !cfg.pluginMeia && !e.target.closest?.("input,textarea,select")) { if (e.key === "Escape") { const p = [...vivo.casa.querySelectorAll(".qVeu")].pop(); if (n === "keydown") p ? p.click() : esconder(); } e.stopPropagation(); } }, true);
   document.body.append(Object.assign(document.createElement("div"), { id: "voltaPlugins" })); CMD["V:meusplugins"] = tela; carregarLista();
-  return { guardar, tela, abrir: abrirPlugin, cheia: mostrar, esconder, abertos, get lista() { return lista; }, get vivo() { return vivo; }, carregarLista, fecharDeVez };
+  return { guardar, tela, trazer, abrir: abrirPlugin, cheia: mostrar, esconder, abertos, get lista() { return lista; }, get vivo() { return vivo; }, carregarLista, fecharDeVez };
 })();
