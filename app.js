@@ -849,6 +849,8 @@ function fimLaco(l) {
 // ---------- som ----------
 let som = null, toque = null;
 const audio = () => { som ||= new (window.AudioContext || window.webkitAudioContext)(); if (som.state !== "running") som.resume().catch(() => 0); /* no iPad pode ser "interrupted" */ return som; };
+/** Troca a saida de som que travou (no iPad, depois do microfone) por uma nova. */
+audio.nova = () => { const v = som; som = null; try { v?.close().catch(() => 0); } catch { } return audio(); };
 function nota(freq, ini, dur, vol = 0.13) {
   const a = audio(), g = a.createGain(), o = a.createOscillator(), o2 = a.createOscillator(), g2 = a.createGain();
   o.type = "triangle"; o2.type = "sine"; o.frequency.value = freq; o2.frequency.value = freq * 2; g2.gain.value = 0.25;
