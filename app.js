@@ -542,7 +542,7 @@ function fimTraco(tipo) {
   if (riscados) { const r = riscados; riscados = null; const leve = !r.sai.size && Math.hypot(r.p.x - r.ini.x, r.p.y - r.ini.y) < 8 / z; fimBorracha(r); if (leve && tipo === "pen") toqueDuplo(r.p); else ultPonta = null; } else if (lacoPts) { const l = lacoPts; lacoPts = null; fimLaco(l); }
   else if (atual) {
     const t = atual; atual = null; const b = Rede.caixa([t]), S = ativo?.ref?.S || 13, anda = t.reduce((s, q, i) => i ? s + Math.hypot(q.x - t[i - 1].x, q.y - t[i - 1].y) : 0, 0), mini = anda < Math.max(1.1 * S, 12 / z) && b.w < Math.max(4.5 / z, .22 * S) && b.h < Math.max(4.5 / z, .22 * S);
-    if (!mini) ultPonta = null; else if (tipo === "pen" && !carimbo && !colando && toqueDuplo({ x: b.cx, y: b.cy }, t)) return;
+    if (!mini || (ferr === "lapis" && LetraCaneta.pontoDoI(b))) ultPonta = null; else if (tipo === "pen" && !carimbo && !colando && toqueDuplo({ x: b.cx, y: b.cy }, t)) return;
     if (ferr === "lapis" && !carimbo && !colando && LetraCaneta.quer(t, mini)) { if (ativo && !ativo.ts.length) { blocos = blocos.filter(x => x !== ativo); ativo = null; } pintar(); botaoPronto(); return; }
     if (mini && !ativo?.ts.length) { // toque do Pencil sem tinta aberta
       const novo = ativo; blocos = blocos.filter(x => x !== novo); ativo = null; pintar(); botaoPronto(); const a = alvo(b.cx, b.cy);
